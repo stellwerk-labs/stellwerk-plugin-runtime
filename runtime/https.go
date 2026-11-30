@@ -106,13 +106,19 @@ func downloadPackage(raw, hash, credentialsPath, caPath, destination string, red
 	if response.ContentLength > httpsArchiveLimit || response.Header.Get("Content-Encoding") != "" {
 		return errors.New("HTTPS package exceeds the archive limit or has an unsupported encoding")
 	}
+	return storeArchive(response.Body, hash, destination)
+}
+
+// storeArchive writes source to a new file at destination and keeps the result
+// only as the approved archive: within the archive limit and with that SHA256.
+func storeArchive(source io.Reader, hash, destination string) error {
 	file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
 	checksum := sha256.New()
-	size, err := io.Copy(io.MultiWriter(file, checksum), io.LimitReader(response.Body, httpsArchiveLimit+1))
+	size, err := io.Copy(io.MultiWriter(file, checksum), io.LimitReader(source, httpsArchiveLimit+1))
 	if err != nil {
 		return errors.New("HTTPS package download interrupted")
 	}
@@ -219,12 +225,28 @@ func allZero(data []byte) bool {
 
 func fetchHTTPS(args []string) error {
 	flags := flag.NewFlagSet("fetch-https", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	url := flags.String("url", "", "approved HTTPS archive URL")
-	hash := flags.String("archive-sha256", "", "approved archive SHA256")
 	credentials := flags.String("credentials", "", "single-host dockerconfigjson Basic credentials file")
 	ca := flags.String("ca-file", "", "independent public TLS CA file")
 	redirectHosts := flags.String("redirect-hosts", "", "approved exact HTTPS redirect hosts, comma separated")
+	return materializeArchive(flags, args, func(hash, destination string) error {
+		hosts := []string{}
+		if *redirectHosts != "" {
+			hosts = strings.Split(*redirectHosts, ",")
+		}
+		return downloadPackage(*url, hash, *credentials, *ca, destination, hosts...)
+	})
+}
+
+// materializeArchive owns the sequence every archive source shares: parse the
+// approved pins, refuse stale output, load the trust bootstrap, obtain the
+// archive, verify its signed graph and write the package and evidence files.
+// acquire must leave the archive with the given SHA256 at destination. It runs
+// only after the output and trust checks, so no source spends credentials or
+// network on a request that cannot succeed.
+func materializeArchive(flags *flag.FlagSet, args []string, acquire func(hash, destination string) error) error {
+	flags.SetOutput(io.Discard)
+	hash := flags.String("archive-sha256", "", "approved archive SHA256")
 	output := flags.String("package-dir", "", "empty package destination")
 	evidence := flags.String("evidence-dir", "", "empty signature and attestation destination")
 	bootstrapPath := flags.String("trust-bootstrap", "", "independent operator trust bootstrap")
@@ -266,11 +288,7 @@ func fetchHTTPS(args []string) error {
 	}
 	defer os.RemoveAll(temporary)
 	archive := filepath.Join(temporary, "plugin.tar")
-	hosts := []string{}
-	if *redirectHosts != "" {
-		hosts = strings.Split(*redirectHosts, ",")
-	}
-	if err := downloadPackage(*url, *hash, *credentials, *ca, archive, hosts...); err != nil {
+	if err := acquire(*hash, archive); err != nil {
 		return err
 	}
 	layoutDir := filepath.Join(temporary, "layout")

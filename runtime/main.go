@@ -422,11 +422,13 @@ func parseInputs(command string, args []string) (inputs, error) {
 
 func execute(args []string) error {
 	if len(args) == 0 {
-		return errors.New("expected fetch-https, verify-envelope, verify-publisher, verify-bundle, validate, run, serve-ui, refresh-core-token or check-core-token")
+		return errors.New("expected fetch-https, unpack-archive, verify-envelope, verify-publisher, verify-bundle, validate, run, serve-ui, refresh-core-token or check-core-token")
 	}
 	switch args[0] {
 	case "fetch-https":
 		return fetchHTTPS(args[1:])
+	case "unpack-archive":
+		return unpackArchive(args[1:])
 	case "verify-envelope":
 		return verifyEnvelope(args[1:])
 	case "refresh-core-token":

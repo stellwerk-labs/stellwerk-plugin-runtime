@@ -97,7 +97,14 @@ func httpsServerFiles(t *testing.T, handler http.HandlerFunc) (string, string, s
 
 func httpsArgs(t *testing.T, f *bundleFixture, raw, credentials, ca string, archive []byte) []string {
 	t.Helper()
-	return []string{"--url=" + raw, "--credentials=" + credentials, "--ca-file=" + ca, "--archive-sha256=" + digest(archive), "--package-digest=" + f.manifest.Package.Digest, "--signature-digest=" + f.manifest.Package.Signature, "--sbom-digest=" + f.manifest.Package.SBOM, "--provenance-digest=" + f.manifest.Package.Provenance, "--manifest-sha256=" + f.manifest.Package.ManifestSHA256, "--plugin-id=" + f.manifest.PluginID, "--plugin-version=" + f.manifest.PluginVersion, "--trust-bootstrap=" + filepath.Join(f.dir, "publishers.json"), "--package-dir=" + t.TempDir(), "--evidence-dir=" + t.TempDir()}
+	return append([]string{"--url=" + raw, "--credentials=" + credentials, "--ca-file=" + ca}, archivePinArgs(t, f, archive)...)
+}
+
+// archivePinArgs are the approved pins and fresh output directories that every
+// archive source takes.
+func archivePinArgs(t *testing.T, f *bundleFixture, archive []byte) []string {
+	t.Helper()
+	return []string{"--archive-sha256=" + digest(archive), "--package-digest=" + f.manifest.Package.Digest, "--signature-digest=" + f.manifest.Package.Signature, "--sbom-digest=" + f.manifest.Package.SBOM, "--provenance-digest=" + f.manifest.Package.Provenance, "--manifest-sha256=" + f.manifest.Package.ManifestSHA256, "--plugin-id=" + f.manifest.PluginID, "--plugin-version=" + f.manifest.PluginVersion, "--trust-bootstrap=" + filepath.Join(f.dir, "publishers.json"), "--package-dir=" + t.TempDir(), "--evidence-dir=" + t.TempDir()}
 }
 
 func argValue(args []string, name string) string {
@@ -159,7 +166,70 @@ func TestHTTPSFetchPreservesTheSignedPackage(t *testing.T) {
 	}
 }
 
-func TestHTTPSFetchRefusesStaleOutputBeforeAnyRequest(t *testing.T) {
+func unpackArgs(t *testing.T, f *bundleFixture, archive []byte) []string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "plugin.tar")
+	if err := os.WriteFile(path, archive, 0600); err != nil {
+		t.Fatal(err)
+	}
+	return append([]string{"unpack-archive", "--archive=" + path}, archivePinArgs(t, f, archive)...)
+}
+
+func TestUnpackArchiveMaterializesTheSignedPackageWithoutNetwork(t *testing.T) {
+	f := newBundleFixtureWithFiles(t, map[string][]byte{"LICENSE": []byte("licence")})
+	args := unpackArgs(t, f, httpsTar(t, httpsFixtureFiles(t, f)))
+	if err := execute(args); err != nil {
+		t.Fatal(err)
+	}
+	out, evidence := argValue(args, "package-dir"), argValue(args, "evidence-dir")
+	for path, want := range map[string][]byte{
+		filepath.Join(out, "oci-manifest.json"):               f.pkgData,
+		filepath.Join(out, "LICENSE"):                         []byte("licence"),
+		filepath.Join(out, "bin/linux/amd64/plugin"):          []byte("plugin amd64"),
+		filepath.Join(evidence, "oci-manifest.sigstore.json"): f.signature,
+	} {
+		got, err := os.ReadFile(path)
+		if err != nil || !bytes.Equal(got, want) {
+			t.Fatalf("%s bytes changed: %v", path, err)
+		}
+	}
+	for _, part := range []string{"sbom/sbom.sigstore.json", "provenance/provenance.sigstore.json"} {
+		if _, err := os.Stat(filepath.Join(evidence, part)); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
+func TestUnpackArchiveRefusesAnotherArchiveBeforeMaterializing(t *testing.T) {
+	f := newBundleFixture(t)
+	archive := httpsTar(t, httpsFixtureFiles(t, f))
+	for _, tc := range []struct {
+		name, reason string
+		mutate       func([]string) []string
+	}{
+		{"other bytes", "archive SHA256", func(args []string) []string {
+			return replaceHTTPSArg(args, "archive-sha256", digest(append(archive, 0)))
+		}},
+		{"missing file", "file unavailable", func(args []string) []string {
+			return replaceHTTPSArg(args, "archive", filepath.Join(t.TempDir(), "absent.tar"))
+		}},
+		{"directory", "file unavailable", func(args []string) []string {
+			return replaceHTTPSArg(args, "archive", t.TempDir())
+		}},
+	} {
+		args := tc.mutate(unpackArgs(t, f, archive))
+		if err := execute(args); err == nil || !strings.Contains(err.Error(), tc.reason) {
+			t.Fatalf("%s: err=%v", tc.name, err)
+		}
+		for _, dir := range []string{"package-dir", "evidence-dir"} {
+			if entries, err := os.ReadDir(argValue(args, dir)); err != nil || len(entries) != 0 {
+				t.Fatalf("%s: %s was written: %v", tc.name, dir, err)
+			}
+		}
+	}
+}
+
+func TestHTTPSFetchChecksOutputAndTrustBeforeAnyRequest(t *testing.T) {
 	f := newBundleFixture(t)
 	archive := httpsTar(t, httpsFixtureFiles(t, f))
 	calls := 0
@@ -167,13 +237,23 @@ func TestHTTPSFetchRefusesStaleOutputBeforeAnyRequest(t *testing.T) {
 		calls++
 		_, _ = w.Write(archive)
 	})
-	for _, stale := range []string{"package-dir", "evidence-dir"} {
-		args := httpsArgs(t, f, raw, credentials, ca, archive)
-		if err := os.WriteFile(filepath.Join(argValue(args, stale), "stale"), nil, 0600); err != nil {
-			t.Fatal(err)
-		}
-		if err := fetchHTTPS(args); err == nil || !strings.Contains(err.Error(), "empty real directories") || calls != 0 {
-			t.Fatalf("stale %s: err=%v requests=%d", stale, err, calls)
+	for _, tc := range []struct {
+		name, reason string
+		spoil        func(*testing.T, []string) []string
+	}{
+		{"stale package directory", "empty real directories", func(t *testing.T, args []string) []string {
+			if err := os.WriteFile(filepath.Join(argValue(args, "package-dir"), "stale"), nil, 0600); err != nil {
+				t.Fatal(err)
+			}
+			return args
+		}},
+		{"absent trust bootstrap", "trust bootstrap unavailable", func(t *testing.T, args []string) []string {
+			return replaceHTTPSArg(args, "trust-bootstrap", filepath.Join(t.TempDir(), "absent.json"))
+		}},
+	} {
+		args := tc.spoil(t, httpsArgs(t, f, raw, credentials, ca, archive))
+		if err := fetchHTTPS(args); err == nil || !strings.Contains(err.Error(), tc.reason) || calls != 0 {
+			t.Fatalf("%s: err=%v requests=%d", tc.name, err, calls)
 		}
 	}
 }

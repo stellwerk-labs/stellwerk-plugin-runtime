@@ -109,8 +109,9 @@ func downloadPackage(raw, hash, credentialsPath, caPath, destination string, red
 	return storeArchive(response.Body, hash, destination)
 }
 
-// storeArchive writes source to a new file at destination and keeps the result
-// only as the approved archive: within the archive limit and with that SHA256.
+// storeArchive writes source to a new file at destination and succeeds only
+// for the approved archive: within the archive limit and with that SHA256.
+// The caller owns the destination directory and removes a refused file with it.
 func storeArchive(source io.Reader, hash, destination string) error {
 	file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
@@ -120,13 +121,13 @@ func storeArchive(source io.Reader, hash, destination string) error {
 	checksum := sha256.New()
 	size, err := io.Copy(io.MultiWriter(file, checksum), io.LimitReader(source, httpsArchiveLimit+1))
 	if err != nil {
-		return errors.New("HTTPS package download interrupted")
+		return errors.New("package archive transfer interrupted")
 	}
 	if size > httpsArchiveLimit {
-		return errors.New("HTTPS package exceeds the archive limit")
+		return errors.New("package archive exceeds the archive limit")
 	}
 	if hex.EncodeToString(checksum.Sum(nil)) != hash {
-		return errors.New("HTTPS package archive SHA256 does not match approved release")
+		return errors.New("package archive SHA256 does not match approved release")
 	}
 	return file.Close()
 }
@@ -238,6 +239,25 @@ func fetchHTTPS(args []string) error {
 	})
 }
 
+// unpackArchive is fetch-https for an archive that is already on disk, for
+// example to build a plugin image from a published package. The file is
+// copied while it is hashed, so the verified bytes are the unpacked bytes.
+func unpackArchive(args []string) error {
+	flags := flag.NewFlagSet("unpack-archive", flag.ContinueOnError)
+	path := flags.String("archive", "", "downloaded plugin-only OCI archive")
+	return materializeArchive(flags, args, func(hash, destination string) error {
+		source, err := os.Open(*path)
+		if err != nil {
+			return errors.New("package archive file unavailable")
+		}
+		defer source.Close()
+		if info, err := source.Stat(); err != nil || !info.Mode().IsRegular() {
+			return errors.New("package archive file unavailable")
+		}
+		return storeArchive(source, hash, destination)
+	})
+}
+
 // materializeArchive owns the sequence every archive source shares: parse the
 // approved pins, refuse stale output, load the trust bootstrap, obtain the
 // archive, verify its signed graph and write the package and evidence files.
@@ -264,15 +284,16 @@ func materializeArchive(flags *flag.FlagSet, args []string, acquire func(hash, d
 	}
 	if flags.NArg() != 0 || !validSHA256(*hash) || !pluginIDPattern.MatchString(m.PluginID) || !versionPattern.MatchString(m.PluginVersion) || !validDigest(m.Package.Digest) || !validSHA256(m.Package.ManifestSHA256) || !validDigest(m.Package.Signature) ||
 		(m.Package.SBOM != "" && !validDigest(m.Package.SBOM)) || (m.Package.Provenance != "" && !validDigest(m.Package.Provenance)) || (*installed != "" && !validDigest(*installed)) || !filepath.IsAbs(*output) || !filepath.IsAbs(*evidence) || *output == *evidence {
-		return errors.New("HTTPS fetch requires approved identity/version, archive/package/manifest/signature pins and separate absolute output directories")
+		return errors.New("package archive requires approved identity/version, archive/package/manifest/signature pins and separate absolute output directories")
 	}
-	// Reject stale output before credentials or network use. This command is for
-	// an init container's fresh emptyDir, never an in-place installation update.
+	// Reject stale output before credentials or network use. The destination is
+	// an init container's fresh emptyDir or a fresh build directory, never an
+	// in-place installation update.
 	for _, dir := range []string{*output, *evidence} {
 		entries, err := os.ReadDir(dir)
 		info, statErr := os.Lstat(dir)
 		if err != nil || statErr != nil || !info.IsDir() || len(entries) != 0 {
-			return errors.New("HTTPS output directories must be empty real directories")
+			return errors.New("output directories must be empty real directories")
 		}
 	}
 	bootstrap, err := loadTrustBootstrap(*bootstrapPath)

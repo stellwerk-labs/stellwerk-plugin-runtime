@@ -159,6 +159,25 @@ func TestHTTPSFetchPreservesTheSignedPackage(t *testing.T) {
 	}
 }
 
+func TestHTTPSFetchRefusesStaleOutputBeforeAnyRequest(t *testing.T) {
+	f := newBundleFixture(t)
+	archive := httpsTar(t, httpsFixtureFiles(t, f))
+	calls := 0
+	raw, credentials, ca := httpsServerFiles(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls++
+		_, _ = w.Write(archive)
+	})
+	for _, stale := range []string{"package-dir", "evidence-dir"} {
+		args := httpsArgs(t, f, raw, credentials, ca, archive)
+		if err := os.WriteFile(filepath.Join(argValue(args, stale), "stale"), nil, 0600); err != nil {
+			t.Fatal(err)
+		}
+		if err := fetchHTTPS(args); err == nil || !strings.Contains(err.Error(), "empty real directories") || calls != 0 {
+			t.Fatalf("stale %s: err=%v requests=%d", stale, err, calls)
+		}
+	}
+}
+
 func TestHTTPSFetchRefusesTamperAndMissingEvidenceBeforeMaterializing(t *testing.T) {
 	for _, tc := range []struct {
 		name, reason string

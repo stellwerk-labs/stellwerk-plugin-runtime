@@ -76,6 +76,9 @@ migration:
 
 package:
   # Explicit transport. HTTPS retains the unchanged signed OCI graph in plugin.tar.
+  # "image": images.runtime is a plugin image with the package at /package.
+  # Nothing is fetched or verified in the Pod; the image builder is responsible
+  # for the publisher gates and the chart cannot check them (docs/image-delivery.md).
   transport: oci
   https:
     url: ""
@@ -118,7 +121,9 @@ trust:
   # Required for an enabled installation, there is no default:
   # managed-key-no-tlog, or development-untrusted for local development. The
   # development profile is visible to the plugin and must never be presented
-  # as production verification.
+  # as production verification. With package.transport "image" the mode
+  # only states which validation receipt the Pod accepts. The receipt is the
+  # image builder's statement; no Pod verifies a publisher signature.
   mode: ""
   # Authentic trust bootstrap (publishers.json): publishers, their policy,
   # plugin IDs, pinned keys with validity and the revokedKeyIds compromise
@@ -137,6 +142,8 @@ trust:
 
 images:
   # Enabled installations require immutable @sha256 references.
+  # With package.transport "image" this is the plugin image: the runtime
+  # launcher plus the package. A plain runtime image has no /package there.
   runtime: ""
   oras: ""
   cosign: ""

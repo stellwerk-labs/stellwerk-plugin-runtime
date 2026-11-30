@@ -91,7 +91,7 @@ spec:
       initContainers:
         {{- include "native-plugin-runtime.fetchInitContainers" . | nindent 8 }}
         {{- if .Values.workloadIdentity.enabled }}
-        # Native sidecar: started after validation, the plugin starts only once
+        # Native sidecar: started after any package init containers, the plugin starts only once
         # its startup probe sees a valid Core token. Only this container
         # mounts the projected ServiceAccount token.
         - name: core-token
@@ -194,9 +194,7 @@ spec:
           resources:
             {{- toYaml .Values.resources | nindent 12 }}
           volumeMounts:
-            - name: package
-              mountPath: /package
-              readOnly: true
+            {{- include "native-plugin-runtime.packageVolumeMount" . | nindent 12 }}
             - name: state
               mountPath: /state
             - name: temporary
@@ -243,14 +241,10 @@ spec:
           resources:
             {{- toYaml .Values.ui.resources | nindent 12 }}
           volumeMounts:
-            - name: package
-              mountPath: /package
-              readOnly: true
+            {{- include "native-plugin-runtime.packageVolumeMount" . | nindent 12 }}
         {{- end }}
       volumes:
-        - name: package
-          emptyDir:
-            sizeLimit: {{ .Values.packageVolume.sizeLimit }}
+        {{- include "native-plugin-runtime.packageVolume" . | nindent 8 }}
         {{- include "native-plugin-runtime.fetchVolumes" . | nindent 8 }}
         - name: temporary
           emptyDir:

@@ -2,7 +2,11 @@
 The native plugin runtime is disabled. No workload was created.
 {{- else }}
 Plugin {{ .Values.plugin.id }} {{ .Values.plugin.version }} was configured with
-package {{ .Values.package.reference }} and trust mode {{ .Values.trust.mode }}.
+package {{ include "native-plugin-runtime.packageDigest" . }} and trust mode {{ .Values.trust.mode }}.
+{{- if eq .Values.package.transport "image" }}
+The package is part of the image. No Pod verifies a publisher signature; the
+trust mode only states which validation receipt of the image builder is accepted.
+{{- end }}
 {{- if eq .Values.trust.mode "development-untrusted" }}
 WARNING: this is an explicitly untrusted development installation.
 {{- end }}

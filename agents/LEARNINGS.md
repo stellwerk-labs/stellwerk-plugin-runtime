@@ -47,3 +47,7 @@ References: [ORAS remote options](https://github.com/oras-project/oras/blob/v1.3
 - Keep private log creation separate from the test process umask. Existing
   package fixtures verify exact 0444 modes, so inheriting restrictive 077 changes
   their expected filesystem state. Use normal 022 for tests with private logs.
+- A helper that renders nothing for one transport must trim after its `if`, or
+  the other transports gain blank lines in the rendered manifest.
+- `validate --platform` writes the receipt for a foreign architecture, so a
+  multi-platform plugin image needs no emulation.

@@ -600,6 +600,7 @@ Prerequisites: Go, Docker, Helm, ORAS, jq, Python 3, the release tools above and
 python3 scripts/registry-ca-test.py  # Helm isolation/schema and real ORAS loopback TLS fetches (ORAS 1.3.4)
 ./scripts/compose-test.sh           # run and serve-ui as non-root PID 1, filtered environment, state, CSP, exit 0 on SIGTERM
 ./scripts/package-init-chain-test.sh  # sign, attest, transfer, publish locally, run the chart init chain, negatives
+./scripts/plugin-image-test.sh        # build a plugin image from a signed archive, run it without a package mount, negatives
 ./scripts/offline-bundle-test.sh    # build a bundle, import it without egress, digests and referrers kept, tampered bundles refused
 ./scripts/kind-test.sh development  # untrusted profile: install, package upgrade, restart, rollback on a throwaway kind cluster
 ./scripts/kind-test.sh production   # managed-key-no-tlog from Secrets, two replicas, PDB, both migration paths, rolling upgrade

@@ -114,7 +114,10 @@ added `unpack-archive` for a local archive. Added the `image` transport to the
 chart for Deployment and migration Job, with schema rules, a render test and
 [image delivery](../docs/image-delivery.md). The normal check and the kind
 development lifecycle pass; `oci` and `https` renders are unchanged apart from
-the notes text, which now names the HTTPS package digest. Nothing in the
-repository builds a plugin image yet, so this must not be released alone: the
-image build script and its end-to-end test follow. The `fetch-https` error
-texts no longer say HTTPS; mention that in the release notes.
+the notes text, which now names the HTTPS package digest.
+`scripts/build-plugin-image.sh` builds a plugin image from a published archive
+after every gate, and `scripts/plugin-image-test.sh` builds one from a signed
+probe package, runs it without a package mount and checks that a foreign
+publisher or a changed archive builds nothing. CI runs that test after the
+init chain. The `fetch-https` error texts no longer say HTTPS; mention that in
+the release notes.

@@ -578,6 +578,12 @@ runtime_digest="$("$root/scripts/build-runtime-image.sh" "$fixture/runtime-image
 test "$("$root/scripts/build-runtime-image.sh" "$fixture/runtime-image-again")" = "$runtime_digest"
 oras manifest fetch --oci-layout "$fixture/runtime-image@$runtime_digest" |
   jq -e '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort == ["linux/amd64", "linux/arm64"]' >/dev/null
+# A plugin image is built only after every gate of a fetched package. No
+# refusal test can reach the gates behind unpack-archive, so hold the calls.
+for gate in 'launcher unpack-archive ' 'launcher verify-publisher ' '-- verify-blob --insecure-ignore-tlog' \
+  '-- verify-blob-attestation' 'launcher validate '; do
+  grep -qF -- "$gate" scripts/build-plugin-image.sh
+done
 grep -qx 'USER 65532:65532' Dockerfile.runtime
 grep -qx 'ENTRYPOINT \["/runtime"\]' Dockerfile.runtime
 for architecture in amd64 arm64; do

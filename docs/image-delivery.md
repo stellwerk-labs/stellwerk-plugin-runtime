@@ -22,17 +22,29 @@ carries its own.
 The publisher of the image runs the gates that the `oci` and `https` transports
 run in every Pod: the publisher trust bootstrap (`verify-publisher`), the
 independent Cosign verification of the package signature and of the SBOM and
-provenance attestations, and `validate` for each platform. `unpack-archive`
-materializes a published `plugin.tar` for these gates without a network:
+provenance attestations, and `validate` for each platform.
+`scripts/build-plugin-image.sh` runs them without a network on a published
+`plugin.tar` and builds the image from [`Dockerfile.plugin`](../Dockerfile.plugin):
 
 ```sh
-mkdir package evidence   # both must exist and be empty
-runtime unpack-archive --archive=plugin.tar --archive-sha256=<64 hex> \
-  --package-digest=sha256:<64 hex> --signature-digest=sha256:<64 hex> \
-  --sbom-digest=sha256:<64 hex> --provenance-digest=sha256:<64 hex> \
-  --manifest-sha256=<64 hex> --plugin-id=dev.example.plugin --plugin-version=1.0.0 \
-  --trust-bootstrap=publishers.json --package-dir="$PWD/package" --evidence-dir="$PWD/evidence"
+scripts/build-plugin-image.sh --archive plugin.tar --trust-bootstrap publishers.json \
+  --runtime-image ghcr.io/stellwerk-labs/stellwerk-plugin-runtime@sha256:<runtime index digest> \
+  --image registry.example/plugins/example:1.0.0 --platform linux/amd64,linux/arm64 --push \
+  --plugin-id dev.example.plugin --plugin-version 1.0.0 --archive-sha256 <64 hex> \
+  --package-digest sha256:<64 hex> --manifest-sha256 <64 hex> --signature-digest sha256:<64 hex> \
+  --sbom-digest sha256:<64 hex> --provenance-digest sha256:<64 hex>
 ```
+
+With `--push` it prints the image index digest for `images.runtime`. The pins
+are those of the [HTTPS transport](https-delivery.md). The runtime image must
+have `unpack-archive`, and `--push` requires it pinned by digest. A
+two-platform build needs Docker's containerd image store or a
+`docker-container` builder; no emulation is involved. The pinned Cosign image
+is pulled on first use. Without `--push` the script loads one platform into the
+local Docker daemon. Its first step is the launcher's
+`unpack-archive`, the offline counterpart of `fetch-https`: it takes the
+archive by hash, verifies the unchanged signed graph against the trust
+bootstrap and writes the package and evidence files into two empty directories.
 
 ## What the operator gives up
 

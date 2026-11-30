@@ -4,6 +4,7 @@
   "additionalProperties": false,
   "required": ["hostAliases"],
   "properties": {
+    "global": {"type": "object"},
     "enabled": {"type": "boolean"},
     "replicaCount": {"type": "integer", "minimum": 0},
     "hostAliases": {

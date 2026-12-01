@@ -607,7 +607,6 @@ ui_args=(
   --set ui.gateway.enabled=true --set ui.gateway.className=envoy-gateway
   --set ui.gateway.hostname=plugins.example.test --set ui.gateway.certificateSecretName=plugin-ui-tls
   --set ui.gateway.issuerName=existing-issuer
-  --set-json 'networkPolicy.additionalIngress=[{"from":[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"envoy-gateway-system"}},"podSelector":{"matchLabels":{"gateway.envoyproxy.io/owning-gateway-name":"native-plugin-ui"}}}],"ports":[{"protocol":"TCP","port":8081}]}]'
   --set-json 'pluginSecretFiles=[{"name":"backend-only","secretName":"backend-credentials","mountPath":"/run/secrets/backend","items":[{"key":"token","path":"token"}]}]'
 )
 helm template native-ui charts/native-plugin-runtime "${ui_args[@]}" >"$fixture/ui.yaml"
@@ -628,7 +627,7 @@ assert deployment.count("scheme: HTTPS") == 3
 service = next(doc for doc in rendered.split("\n---") if re.search(r"^kind: Service$", doc, re.M))
 assert "targetPort: ui" in service
 policy = next(doc for doc in rendered.split("\n---") if re.search(r"^kind: NetworkPolicy$", doc, re.M) and "\n  name: native-ui-native-plugin-runtime\n" in doc)
-assert "gateway.envoyproxy.io/owning-gateway-name: native-plugin-ui" in policy
+assert 'gateway.envoyproxy.io/owning-gateway-name: "native-ui-native-plugin-runtime-ui"' in policy
 assert "port: 8081" in policy
 assert "kind: Gateway" in rendered and "kind: Certificate" in rendered
 assert "hostname: \"plugins.example.test\"" in rendered

@@ -456,11 +456,12 @@ start (rollout restart). */}}
 {{- end -}}
 
 {{/* The plugin database peer. Without a namespaceSelector a NetworkPolicy
-peer selects Pods in the policy's own namespace. */}}
+peer selects Pods in the policy's own namespace. An empty podSelector would
+select every Pod there, so it stands for the CloudNativePG instances. */}}
 {{- define "native-plugin-runtime.databasePeer" -}}
 - podSelector:
     matchLabels:
-      {{- toYaml .Values.networkPolicy.database.podSelector | nindent 6 }}
+      {{- toYaml (.Values.networkPolicy.database.podSelector | default (dict "cnpg.io/podRole" "instance")) | nindent 6 }}
   {{- with .Values.networkPolicy.database.namespaceSelector }}
   namespaceSelector:
     matchLabels:
@@ -468,14 +469,23 @@ peer selects Pods in the policy's own namespace. */}}
   {{- end }}
 {{- end -}}
 
+{{- define "native-plugin-runtime.uiGatewayName" -}}
+{{ include "native-plugin-runtime.fullname" . }}-ui
+{{- end -}}
+
 {{/* Pod labels of the proxy that serves the chart's own UI Gateway. Envoy
-Gateway labels the proxy of one Gateway with that Gateway's name and namespace. */}}
+Gateway labels the proxy of one Gateway with that Gateway's name and
+namespace; a label value holds at most 63 characters. */}}
 {{- define "native-plugin-runtime.uiGatewayPodLabels" -}}
 {{- with .Values.networkPolicy.uiGateway.podSelector -}}
 {{ toYaml . }}
 {{- else -}}
+{{- $gateway := include "native-plugin-runtime.uiGatewayName" . -}}
+{{- if gt (len $gateway) 63 -}}
+{{- fail (printf "the UI Gateway name %q is longer than 63 characters and cannot be a Pod label: shorten the release name or set networkPolicy.uiGateway.podSelector" $gateway) -}}
+{{- end -}}
 gateway.envoyproxy.io/owning-gateway-namespace: {{ .Release.Namespace | quote }}
-gateway.envoyproxy.io/owning-gateway-name: {{ printf "%s-ui" (include "native-plugin-runtime.fullname" .) | quote }}
+gateway.envoyproxy.io/owning-gateway-name: {{ $gateway | quote }}
 {{- end -}}
 {{- end -}}
 

@@ -251,7 +251,7 @@
           "required": ["namespaceSelector", "podSelector", "port"],
           "properties": {
             "namespaceSelector": {"$ref": "#/definitions/optionalLabels"},
-            "podSelector": {"$ref": "#/definitions/labels"},
+            "podSelector": {"$ref": "#/definitions/optionalLabels"},
             "port": {"type": "integer", "minimum": 1, "maximum": 65535}
           }
         },

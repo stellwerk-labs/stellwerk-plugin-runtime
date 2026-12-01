@@ -325,15 +325,17 @@ installation needs. Kubernetes image volumes would let the kubelet fetch the
 package with node credentials and remove even that; they are a later option
 once the supported Kubernetes minimum includes them as stable.
 
-The NetworkPolicy admits only the configured control plane caller and permits
-egress only to the backend Gateway proxy, the plugin database and DNS. The
+The NetworkPolicy admits only the configured control plane caller and, with
+`ui.gateway.enabled`, the proxy of the chart's own UI Gateway on the `ui`
+port. It permits egress only to the backend Gateway proxy, the plugin database and DNS. The
 default selectors for the control plane and the backend Gateway match the
 `platform-orchestrator` release of the Stellwerk Helm chart (Envoy Gateway
 proxy target port 10443); override them for other installations. The database
-peer defaults to the CloudNativePG instances in the release namespace: name
+peer defaults to every CloudNativePG instance in the release namespace: name
 the plugin's cluster in `networkPolicy.database.podSelector`, and the
 namespace in `networkPolicy.database.namespaceSelector` when PostgreSQL runs
-elsewhere. The configured control plane URL must
+elsewhere. Both selectors are empty by default, so a value you set replaces
+the default instead of adding to it. The configured control plane URL must
 resolve to that same Gateway. Package fetching fails closed until the
 operator lists the registry mirror endpoints (see Package fetch).
 

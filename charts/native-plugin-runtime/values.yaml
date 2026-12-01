@@ -289,15 +289,14 @@ networkPolicy:
       gateway.envoyproxy.io/owning-gateway-namespace: platform-orchestrator
       gateway.envoyproxy.io/owning-gateway-name: platform-orchestrator-backend-gateway
     port: 10443
-  # The plugin database: by default the CloudNativePG instances in the release
-  # namespace. An empty namespaceSelector selects the release namespace. Name
-  # the cluster in podSelector, and the namespace when PostgreSQL runs
-  # elsewhere. A plugin uses its own database and runtime principal even when
-  # it shares a PostgreSQL cluster with Core services.
+  # The plugin database. Left empty, the peer is every CloudNativePG instance
+  # (cnpg.io/podRole: instance) in the release namespace. Name the plugin's
+  # cluster in podSelector, and the namespace when PostgreSQL runs elsewhere.
+  # A plugin uses its own database and runtime principal even when it shares
+  # a PostgreSQL cluster with Core services.
   database:
     namespaceSelector: {}
-    podSelector:
-      cnpg.io/podRole: instance
+    podSelector: {}
     port: 5432
   dns:
     namespaceSelector:

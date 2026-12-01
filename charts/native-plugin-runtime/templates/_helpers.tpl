@@ -455,6 +455,30 @@ start (rollout restart). */}}
 {{- end }}
 {{- end -}}
 
+{{/* The plugin database peer. Without a namespaceSelector a NetworkPolicy
+peer selects Pods in the policy's own namespace. */}}
+{{- define "native-plugin-runtime.databasePeer" -}}
+- podSelector:
+    matchLabels:
+      {{- toYaml .Values.networkPolicy.database.podSelector | nindent 6 }}
+  {{- with .Values.networkPolicy.database.namespaceSelector }}
+  namespaceSelector:
+    matchLabels:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- end -}}
+
+{{/* Pod labels of the proxy that serves the chart's own UI Gateway. Envoy
+Gateway labels the proxy of one Gateway with that Gateway's name and namespace. */}}
+{{- define "native-plugin-runtime.uiGatewayPodLabels" -}}
+{{- with .Values.networkPolicy.uiGateway.podSelector -}}
+{{ toYaml . }}
+{{- else -}}
+gateway.envoyproxy.io/owning-gateway-namespace: {{ .Release.Namespace | quote }}
+gateway.envoyproxy.io/owning-gateway-name: {{ printf "%s-ui" (include "native-plugin-runtime.fullname" .) | quote }}
+{{- end -}}
+{{- end -}}
+
 {{/* Registry egress for the fetch init containers: exactly the configured
 mirror endpoints (single addresses or exact in-cluster selectors) and ports.
 NetworkPolicy is per Pod, so the plugin container can reach these endpoints

@@ -21,6 +21,18 @@ spec:
       ports:
         - protocol: TCP
           port: {{ .Values.plugin.port }}
+    {{- if and .Values.ui.enabled .Values.ui.gateway.enabled }}
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.uiGateway.namespaceSelector | nindent 14 }}
+          podSelector:
+            matchLabels:
+              {{- include "native-plugin-runtime.uiGatewayPodLabels" . | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.ui.port }}
+    {{- end }}
     {{- with .Values.networkPolicy.additionalIngress }}
     {{- toYaml . | nindent 4 }}
     {{- end }}
@@ -36,12 +48,7 @@ spec:
         - protocol: TCP
           port: {{ .Values.networkPolicy.coreGateway.port }}
     - to:
-        - namespaceSelector:
-            matchLabels:
-              {{- toYaml .Values.networkPolicy.database.namespaceSelector | nindent 14 }}
-          podSelector:
-            matchLabels:
-              {{- toYaml .Values.networkPolicy.database.podSelector | nindent 14 }}
+        {{- include "native-plugin-runtime.databasePeer" . | nindent 8 }}
       ports:
         - protocol: TCP
           port: {{ .Values.networkPolicy.database.port }}

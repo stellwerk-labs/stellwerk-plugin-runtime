@@ -240,12 +240,21 @@
     "networkPolicy": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["enabled", "ingressGateway", "coreGateway", "database", "dns", "registryMirrors", "additionalIngress", "additionalEgress"],
+      "required": ["enabled", "ingressGateway", "coreGateway", "database", "dns", "registryMirrors", "uiGateway", "additionalIngress", "additionalEgress"],
       "properties": {
         "enabled": {"type": "boolean"},
         "ingressGateway": {"$ref": "#/definitions/peer"},
         "coreGateway": {"$ref": "#/definitions/tcpPeer"},
-        "database": {"$ref": "#/definitions/tcpPeer"},
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["namespaceSelector", "podSelector", "port"],
+          "properties": {
+            "namespaceSelector": {"$ref": "#/definitions/optionalLabels"},
+            "podSelector": {"$ref": "#/definitions/labels"},
+            "port": {"type": "integer", "minimum": 1, "maximum": 65535}
+          }
+        },
         "dns": {
           "type": "object",
           "additionalProperties": false,
@@ -256,6 +265,15 @@
           }
         },
         "registryMirrors": {"type": "array", "items": {"$ref": "#/definitions/registryMirror"}},
+        "uiGateway": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["namespaceSelector", "podSelector"],
+          "properties": {
+            "namespaceSelector": {"$ref": "#/definitions/labels"},
+            "podSelector": {"$ref": "#/definitions/optionalLabels"}
+          }
+        },
         "additionalIngress": {"type": "array", "items": {"type": "object"}},
         "additionalEgress": {"type": "array", "items": {"type": "object"}}
       }
@@ -302,6 +320,10 @@
     "labels": {
       "type": "object",
       "minProperties": 1,
+      "additionalProperties": {"type": "string", "minLength": 1}
+    },
+    "optionalLabels": {
+      "type": "object",
       "additionalProperties": {"type": "string", "minLength": 1}
     },
     "peer": {

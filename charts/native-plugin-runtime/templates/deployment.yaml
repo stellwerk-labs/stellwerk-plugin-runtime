@@ -9,8 +9,8 @@
 {{- if and .Values.ui.enabled (eq (int .Values.ui.port) (int .Values.plugin.port)) }}
 {{- fail "UI and plugin ports must be different" }}
 {{- end }}
-{{- if and .Values.ui.enabled .Values.networkPolicy.enabled (eq (len .Values.networkPolicy.additionalIngress) 0) }}
-{{- fail "ui.enabled with networkPolicy.enabled requires an exact UI Gateway peer and ui.port rule in networkPolicy.additionalIngress" }}
+{{- if and .Values.ui.enabled .Values.networkPolicy.enabled (not .Values.ui.gateway.enabled) (eq (len .Values.networkPolicy.additionalIngress) 0) }}
+{{- fail "ui.enabled with networkPolicy.enabled and without ui.gateway.enabled requires an exact Gateway peer and ui.port rule in networkPolicy.additionalIngress" }}
 {{- end }}
 {{- if .Values.workloadIdentity.enabled }}
 {{- if not .Values.serviceAccount.create }}

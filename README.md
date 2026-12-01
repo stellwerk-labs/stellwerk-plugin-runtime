@@ -327,9 +327,13 @@ once the supported Kubernetes minimum includes them as stable.
 
 The NetworkPolicy admits only the configured control plane caller and permits
 egress only to the backend Gateway proxy, the plugin database and DNS. The
-default selectors match the `platform-orchestrator` release of the Stellwerk
-Helm chart (Envoy Gateway proxy target port 10443, CloudNativePG cluster);
-override them for other installations. The configured control plane URL must
+default selectors for the control plane and the backend Gateway match the
+`platform-orchestrator` release of the Stellwerk Helm chart (Envoy Gateway
+proxy target port 10443); override them for other installations. The database
+peer defaults to the CloudNativePG instances in the release namespace: name
+the plugin's cluster in `networkPolicy.database.podSelector`, and the
+namespace in `networkPolicy.database.namespaceSelector` when PostgreSQL runs
+elsewhere. The configured control plane URL must
 resolve to that same Gateway. Package fetching fails closed until the
 operator lists the registry mirror endpoints (see Package fetch).
 
@@ -413,9 +417,14 @@ image and mounts only the read-only package. It serves declared assets under
 cookies, proxies no API and generates `/embed/config.js` from
 `ui.consoleOrigin`. On `SIGTERM` it stops accepting connections, drains
 in-flight requests for up to five seconds and exits 0. Route the `ui` port through a TLS Gateway on a hostname
-different from the console, and add the exact Gateway peer for that port to
-`networkPolicy.additionalIngress`. `ui.gateway.enabled` creates a plugin-owned
-Gateway and, with `ui.gateway.issuerName`, a cert-manager Certificate.
+different from the console. `ui.gateway.enabled` creates a plugin-owned
+Gateway and, with `ui.gateway.issuerName`, a cert-manager Certificate. The
+NetworkPolicy then admits the proxy Pods of exactly that Gateway on the `ui`
+port: by default the proxy that Envoy Gateway runs for one Gateway in
+`envoy-gateway-system`. Set `networkPolicy.uiGateway` when the Gateway
+implementation differs or merges Gateways into one proxy. With a Gateway of
+your own, add its exact peer for that port to
+`networkPolicy.additionalIngress`.
 
 ### Workload identity
 

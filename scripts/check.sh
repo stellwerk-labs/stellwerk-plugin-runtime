@@ -29,6 +29,7 @@ python3 "$root/scripts/registry-ca-test.py"
 python3 "$root/scripts/https-package-test.py"
 python3 "$root/scripts/image-package-test.py"
 python3 "$root/scripts/chart-dependency-test.py"
+python3 "$root/scripts/chart-network-peers-test.py"
 
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/native-plugin-check.XXXXXX")"
 trap 'rm -rf -- "$fixture"' EXIT
@@ -80,7 +81,7 @@ assert "app.kubernetes.io/name: control-plane" in policy
 assert "app.kubernetes.io/instance: platform-orchestrator" in policy
 assert "gateway.envoyproxy.io/owning-gateway-namespace: platform-orchestrator" in policy
 assert "gateway.envoyproxy.io/owning-gateway-name: platform-orchestrator-backend-gateway" in policy
-assert "cnpg.io/cluster: platform-orchestrator-cnpg-databases" in policy
+assert "cnpg.io/podRole: instance" in policy
 assert "k8s-app: kube-dns" in policy
 assert "port: 8080" in policy
 assert "port: 10443" in policy
@@ -161,7 +162,7 @@ init_containers = job.split("\n      initContainers:", 1)[1].split("\n      cont
 assert "migration-profile" not in init_containers
 assert "migration-database" not in init_containers
 policy = next(document for document in rendered.split("\n---") if re.search(r"^kind: NetworkPolicy$", document, re.M) and "-migration\n" in document)
-assert "platform-orchestrator-cnpg-databases" in policy
+assert "cnpg.io/podRole: instance" in policy
 assert "k8s-app: kube-dns" in policy
 assert "owning-gateway" not in policy
 assert "migration-database-ca" not in rendered
@@ -644,10 +645,6 @@ if helm template native-ui charts/native-plugin-runtime "${ui_args[@]}" --set-st
 fi
 if helm template native-ui charts/native-plugin-runtime "${ui_args[@]}" --set ui.gateway.hostname=console.example.test >/dev/null 2>&1; then
   echo "chart accepted the Console hostname for plugin UI" >&2
-  exit 1
-fi
-if helm template native-ui charts/native-plugin-runtime "${ui_args[@]}" --set-json 'networkPolicy.additionalIngress=[]' >/dev/null 2>&1; then
-  echo "chart accepted UI networking without an explicit Gateway ingress rule" >&2
   exit 1
 fi
 

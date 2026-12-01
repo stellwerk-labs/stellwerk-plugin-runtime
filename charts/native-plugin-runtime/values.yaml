@@ -289,13 +289,15 @@ networkPolicy:
       gateway.envoyproxy.io/owning-gateway-namespace: platform-orchestrator
       gateway.envoyproxy.io/owning-gateway-name: platform-orchestrator-backend-gateway
     port: 10443
-  # The plugin database must use its own database and runtime principal even
-  # when it shares a PostgreSQL cluster with Core services.
+  # The plugin database: by default the CloudNativePG instances in the release
+  # namespace. An empty namespaceSelector selects the release namespace. Name
+  # the cluster in podSelector, and the namespace when PostgreSQL runs
+  # elsewhere. A plugin uses its own database and runtime principal even when
+  # it shares a PostgreSQL cluster with Core services.
   database:
-    namespaceSelector:
-      kubernetes.io/metadata.name: platform-orchestrator
+    namespaceSelector: {}
     podSelector:
-      cnpg.io/cluster: platform-orchestrator-cnpg-databases
+      cnpg.io/podRole: instance
     port: 5432
   dns:
     namespaceSelector:
@@ -308,6 +310,14 @@ networkPolicy:
   # Nothing is open by default, so fetching fails closed until set. The rule
   # is Pod-wide: the plugin can reach these endpoints but holds no credentials.
   registryMirrors: []
+  # The proxy Pods of the chart's own UI Gateway (ui.gateway.enabled) may reach
+  # the UI port. An empty podSelector selects the proxy that Envoy Gateway runs
+  # for exactly that Gateway. Set it when the Gateway implementation differs
+  # or merges several Gateways into one proxy.
+  uiGateway:
+    namespaceSelector:
+      kubernetes.io/metadata.name: envoy-gateway-system
+    podSelector: {}
   additionalIngress: []
   additionalEgress: []
 

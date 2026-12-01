@@ -57,24 +57,45 @@ app.kubernetes.io/component: migration
 {{- end }}
 {{- end -}}
 
+{{/* The package directory. Fetched packages land in an emptyDir that the
+init chain fills. With transport "image" the package is part of
+images.runtime at /package, and a volume there would hide it. */}}
+{{- define "native-plugin-runtime.packageVolume" -}}
+{{- if ne .Values.package.transport "image" -}}
+- name: package
+  emptyDir:
+    sizeLimit: {{ .Values.packageVolume.sizeLimit }}
+{{- end }}
+{{- end -}}
+
+{{- define "native-plugin-runtime.packageVolumeMount" -}}
+{{- if ne .Values.package.transport "image" -}}
+- name: package
+  mountPath: /package
+  readOnly: true
+{{- end }}
+{{- end -}}
+
 {{/* The package repository without tag or digest. Attestation referrers are
 pulled from it by their own digests. */}}
 {{- define "native-plugin-runtime.packageRepository" -}}
 {{- regexReplaceAll "(:[A-Za-z0-9_][A-Za-z0-9._-]{0,127})?@sha256:[0-9a-f]{64}$" .Values.package.reference "" -}}
 {{- end -}}
 
-{{/* Every replica fetches and verifies its own package copy into an emptyDir.
-Registry credentials, registry CA, ORAS and trust material reach only these init
-containers, never the plugin, UI or token containers. */}}
+{{/* With transport "oci" or "https" every replica fetches and verifies its
+own package copy into an emptyDir. Registry credentials, registry CA, ORAS and
+trust material reach only these init containers, never the plugin, UI or token
+containers. With transport "image" there is nothing to fetch. */}}
 {{- define "native-plugin-runtime.fetchInitContainers" -}}
+{{- if not (has .Values.package.transport (list "oci" "https" "image")) }}
+{{- fail "package.transport must be oci, https or image" }}
+{{- end }}
+{{- if ne .Values.package.transport "image" }}
 {{- if and .Values.package.plainHTTP .Values.package.registryCASecret.name }}
 {{- fail "package.registryCASecret cannot be combined with package.plainHTTP" }}
 {{- end }}
 {{- $managedKey := eq .Values.trust.mode "managed-key-no-tlog" }}
 {{- $https := eq .Values.package.transport "https" }}
-{{- if not (has .Values.package.transport (list "oci" "https")) }}
-{{- fail "package.transport must be oci or https" }}
-{{- end }}
 {{- if and $https (or (not $managedKey) .Values.package.plainHTTP .Values.package.reference) }}
 {{- fail "HTTPS packages require managed-key-no-tlog, HTTPS and no OCI reference" }}
 {{- end }}
@@ -368,6 +389,7 @@ containers, never the plugin, UI or token containers. */}}
   volumeMounts:
     - name: package
       mountPath: /package
+{{- end }}
 {{- end -}}
 
 {{/* The operator's Secrets (trust bootstrap, signature bundle, registry
@@ -378,6 +400,7 @@ not follow later Secret updates, which costs nothing here: the init chain
 reads them once at Pod start, so a trust change applies on the next Pod
 start (rollout restart). */}}
 {{- define "native-plugin-runtime.fetchVolumes" -}}
+{{- if ne .Values.package.transport "image" }}
 {{- $managedKey := eq .Values.trust.mode "managed-key-no-tlog" }}
 {{- if $managedKey }}
 - name: verify
@@ -429,6 +452,41 @@ start (rollout restart). */}}
       - key: {{ .Values.package.registryCASecret.key | quote }}
         path: ca.crt
 {{- end }}
+{{- end }}
+{{- end -}}
+
+{{/* The plugin database peer. Without a namespaceSelector a NetworkPolicy
+peer selects Pods in the policy's own namespace. An empty podSelector would
+select every Pod there, so it stands for the CloudNativePG instances. */}}
+{{- define "native-plugin-runtime.databasePeer" -}}
+- podSelector:
+    matchLabels:
+      {{- toYaml (.Values.networkPolicy.database.podSelector | default (dict "cnpg.io/podRole" "instance")) | nindent 6 }}
+  {{- with .Values.networkPolicy.database.namespaceSelector }}
+  namespaceSelector:
+    matchLabels:
+      {{- toYaml . | nindent 6 }}
+  {{- end }}
+{{- end -}}
+
+{{- define "native-plugin-runtime.uiGatewayName" -}}
+{{ include "native-plugin-runtime.fullname" . }}-ui
+{{- end -}}
+
+{{/* Pod labels of the proxy that serves the chart's own UI Gateway. Envoy
+Gateway labels the proxy of one Gateway with that Gateway's name and
+namespace; a label value holds at most 63 characters. */}}
+{{- define "native-plugin-runtime.uiGatewayPodLabels" -}}
+{{- with .Values.networkPolicy.uiGateway.podSelector -}}
+{{ toYaml . }}
+{{- else -}}
+{{- $gateway := include "native-plugin-runtime.uiGatewayName" . -}}
+{{- if gt (len $gateway) 63 -}}
+{{- fail (printf "the UI Gateway name %q is longer than 63 characters and cannot be a Pod label: shorten the release name or set networkPolicy.uiGateway.podSelector" $gateway) -}}
+{{- end -}}
+gateway.envoyproxy.io/owning-gateway-namespace: {{ .Release.Namespace | quote }}
+gateway.envoyproxy.io/owning-gateway-name: {{ $gateway | quote }}
+{{- end -}}
 {{- end -}}
 
 {{/* Registry egress for the fetch init containers: exactly the configured
@@ -458,6 +516,8 @@ too; it holds no registry credentials. */}}
 {{- define "native-plugin-runtime.packageDigest" -}}
 {{- if eq .Values.package.transport "https" -}}
 {{- .Values.package.https.digest -}}
+{{- else if eq .Values.package.transport "image" -}}
+{{- .Values.images.runtime -}}
 {{- else -}}
 {{- .Values.package.reference -}}
 {{- end -}}

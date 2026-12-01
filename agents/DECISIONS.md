@@ -51,3 +51,23 @@
 - The normal security gate rejects Go 1.26.10 for GO-2026-6859. Advance CI,
   release tooling and SPDX compiler checks together to Go 1.26.11; retain the
   existing security gate and unchanged application dependencies.
+
+## Plugin image transport
+
+- Add an explicit `package.transport=image` path alongside `oci` and `https`. A
+  plugin image is the unchanged runtime image plus one package and its
+  per-platform validation receipt at `/package`. Pods fetch and verify nothing.
+- Reuse `images.runtime` for the plugin image: every container already uses it
+  and the digest rule already covers it. The launcher can then no longer be
+  pinned apart from the package. `package.image` stays unused so a later
+  image-volume transport can restore that pin.
+- The publisher, Cosign and validation gates move to the image build. The chart
+  cannot check them, so `trust.mode` only states which receipt a Pod accepts,
+  and the documentation lists what the operator gives up.
+- Refuse the values of a fetched package for `image`, including registry
+  mirrors, so a migrated values file cannot keep registry egress open.
+- Add `unpack-archive` as its own build-time command, not a flag on
+  `fetch-https`, which would leave URL, credentials and CA silently ignored in
+  a Pod. One function owns the shared sequence and takes the archive source as
+  a callback, so no source can run before the output and trust checks.
+- Keep the `initContainers:` key when the chain is empty; the API accepts null.

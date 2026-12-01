@@ -82,6 +82,7 @@ uncommitted changes, and the Go version.
 |---|---|
 | `verify-publisher` | Apply the operator's trust bootstrap: accept bundles without transparency-log inclusion only for a publisher pinned with `managed-key-no-tlog`, verify the package signature and the SBOM and provenance attestations offline as one release set and write each part's pinned key for Cosign (`--key-dir`). |
 | `fetch-https` | Download an approved HTTPS plugin-only OCI archive by hash, verify its unchanged signed graph and materialize package/evidence files for the normal init gates. See [HTTPS delivery](docs/https-delivery.md). |
+| `unpack-archive` | Build-time counterpart of `fetch-https`: verify an already downloaded plugin-only OCI archive by hash and materialize the same package/evidence files without a network. See [plugin image delivery](docs/image-delivery.md). |
 | `verify-bundle` | Verify an offline bundle completely offline against the operator-pinned trust bootstrap digest and, with `--registry` and `--out`, write the import plan and chart values (see Offline bundle). |
 | `verify-envelope` | Before any content is pulled, bind the fetched OCI manifest to the pinned package digest and the operator-approved plugin manifest hash, and admit only the layers of the package format. |
 | `validate` | Verify the plugin manifest, selected executable and UI assets against their digests and write a read-only validation receipt. |
@@ -143,6 +144,10 @@ is pulled only afterwards. The optional [HTTPS transport](docs/https-delivery.md
 downloads the unchanged signed graph in one archive and requires
 `managed-key-no-tlog`. Both routes keep publisher, independent Cosign and package
 validation gates before migration or launch.
+
+With the [image transport](docs/image-delivery.md) the package is part of the
+image. The image builder is responsible for those gates; the chart cannot check
+them. Pods then fetch and verify nothing, and the operator trusts the image digest.
 
 - `managed-key-no-tlog`: the trust policy for private commercial packages,
   which are signed with a managed key and never uploaded to a public
@@ -320,11 +325,17 @@ installation needs. Kubernetes image volumes would let the kubelet fetch the
 package with node credentials and remove even that; they are a later option
 once the supported Kubernetes minimum includes them as stable.
 
-The NetworkPolicy admits only the configured control plane caller and permits
-egress only to the backend Gateway proxy, the plugin database and DNS. The
-default selectors match the `platform-orchestrator` release of the Stellwerk
-Helm chart (Envoy Gateway proxy target port 10443, CloudNativePG cluster);
-override them for other installations. The configured control plane URL must
+The NetworkPolicy admits only the configured control plane caller and, with
+`ui.gateway.enabled`, the proxy of the chart's own UI Gateway on the `ui`
+port. It permits egress only to the backend Gateway proxy, the plugin database and DNS. The
+default selectors for the control plane and the backend Gateway match the
+`platform-orchestrator` release of the Stellwerk Helm chart (Envoy Gateway
+proxy target port 10443); override them for other installations. The database
+peer defaults to every CloudNativePG instance in the release namespace: name
+the plugin's cluster in `networkPolicy.database.podSelector`, and the
+namespace in `networkPolicy.database.namespaceSelector` when PostgreSQL runs
+elsewhere. Both selectors are empty by default, so a value you set replaces
+the default instead of adding to it. The configured control plane URL must
 resolve to that same Gateway. Package fetching fails closed until the
 operator lists the registry mirror endpoints (see Package fetch).
 
@@ -408,9 +419,14 @@ image and mounts only the read-only package. It serves declared assets under
 cookies, proxies no API and generates `/embed/config.js` from
 `ui.consoleOrigin`. On `SIGTERM` it stops accepting connections, drains
 in-flight requests for up to five seconds and exits 0. Route the `ui` port through a TLS Gateway on a hostname
-different from the console, and add the exact Gateway peer for that port to
-`networkPolicy.additionalIngress`. `ui.gateway.enabled` creates a plugin-owned
-Gateway and, with `ui.gateway.issuerName`, a cert-manager Certificate.
+different from the console. `ui.gateway.enabled` creates a plugin-owned
+Gateway and, with `ui.gateway.issuerName`, a cert-manager Certificate. The
+NetworkPolicy then admits the proxy Pods of exactly that Gateway on the `ui`
+port: by default the proxy that Envoy Gateway runs for one Gateway in
+`envoy-gateway-system`. Set `networkPolicy.uiGateway` when the Gateway
+implementation differs or merges Gateways into one proxy. With a Gateway of
+your own, add its exact peer for that port to
+`networkPolicy.additionalIngress`.
 
 ### Workload identity
 
@@ -595,6 +611,7 @@ Prerequisites: Go, Docker, Helm, ORAS, jq, Python 3, the release tools above and
 python3 scripts/registry-ca-test.py  # Helm isolation/schema and real ORAS loopback TLS fetches (ORAS 1.3.4)
 ./scripts/compose-test.sh           # run and serve-ui as non-root PID 1, filtered environment, state, CSP, exit 0 on SIGTERM
 ./scripts/package-init-chain-test.sh  # sign, attest, transfer, publish locally, run the chart init chain, negatives
+./scripts/plugin-image-test.sh        # build a plugin image from a signed archive, run it without a package mount, negatives
 ./scripts/offline-bundle-test.sh    # build a bundle, import it without egress, digests and referrers kept, tampered bundles refused
 ./scripts/kind-test.sh development  # untrusted profile: install, package upgrade, restart, rollback on a throwaway kind cluster
 ./scripts/kind-test.sh production   # managed-key-no-tlog from Secrets, two replicas, PDB, both migration paths, rolling upgrade

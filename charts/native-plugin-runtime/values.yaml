@@ -1,6 +1,10 @@
 # The chart is inert unless an operator supplies all immutable package inputs.
 enabled: false
 
+# Second part of every resource name (<release>-<name>). Empty uses the chart
+# name, or its alias when a parent chart includes this chart.
+nameOverride: ""
+
 plugin:
   id: ""
   version: ""
@@ -76,6 +80,9 @@ migration:
 
 package:
   # Explicit transport. HTTPS retains the unchanged signed OCI graph in plugin.tar.
+  # "image": images.runtime is a plugin image with the package at /package.
+  # Nothing is fetched or verified in the Pod; the image builder is responsible
+  # for the publisher gates and the chart cannot check them (docs/image-delivery.md).
   transport: oci
   https:
     url: ""
@@ -118,7 +125,9 @@ trust:
   # Required for an enabled installation, there is no default:
   # managed-key-no-tlog, or development-untrusted for local development. The
   # development profile is visible to the plugin and must never be presented
-  # as production verification.
+  # as production verification. With package.transport "image" the mode
+  # only states which validation receipt the Pod accepts. The receipt is the
+  # image builder's statement; no Pod verifies a publisher signature.
   mode: ""
   # Authentic trust bootstrap (publishers.json): publishers, their policy,
   # plugin IDs, pinned keys with validity and the revokedKeyIds compromise
@@ -137,6 +146,8 @@ trust:
 
 images:
   # Enabled installations require immutable @sha256 references.
+  # With package.transport "image" this is the plugin image: the runtime
+  # launcher plus the package. A plain runtime image has no /package there.
   runtime: ""
   oras: ""
   cosign: ""
@@ -278,13 +289,14 @@ networkPolicy:
       gateway.envoyproxy.io/owning-gateway-namespace: platform-orchestrator
       gateway.envoyproxy.io/owning-gateway-name: platform-orchestrator-backend-gateway
     port: 10443
-  # The plugin database must use its own database and runtime principal even
-  # when it shares a PostgreSQL cluster with Core services.
+  # The plugin database. Left empty, the peer is every CloudNativePG instance
+  # (cnpg.io/podRole: instance) in the release namespace. Name the plugin's
+  # cluster in podSelector, and the namespace when PostgreSQL runs elsewhere.
+  # A plugin uses its own database and runtime principal even when it shares
+  # a PostgreSQL cluster with Core services.
   database:
-    namespaceSelector:
-      kubernetes.io/metadata.name: platform-orchestrator
-    podSelector:
-      cnpg.io/cluster: platform-orchestrator-cnpg-databases
+    namespaceSelector: {}
+    podSelector: {}
     port: 5432
   dns:
     namespaceSelector:
@@ -297,6 +309,14 @@ networkPolicy:
   # Nothing is open by default, so fetching fails closed until set. The rule
   # is Pod-wide: the plugin can reach these endpoints but holds no credentials.
   registryMirrors: []
+  # The proxy Pods of the chart's own UI Gateway (ui.gateway.enabled) may reach
+  # the UI port. An empty podSelector selects the proxy that Envoy Gateway runs
+  # for exactly that Gateway. Set it when the Gateway implementation differs
+  # or merges several Gateways into one proxy.
+  uiGateway:
+    namespaceSelector:
+      kubernetes.io/metadata.name: envoy-gateway-system
+    podSelector: {}
   additionalIngress: []
   additionalEgress: []
 

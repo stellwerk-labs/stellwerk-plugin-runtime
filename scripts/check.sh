@@ -27,6 +27,9 @@ python3 "$root/scripts/chart-config-test.py"
 python3 "$root/scripts/chart-host-aliases-test.py"
 python3 "$root/scripts/registry-ca-test.py"
 python3 "$root/scripts/https-package-test.py"
+python3 "$root/scripts/image-package-test.py"
+python3 "$root/scripts/chart-dependency-test.py"
+python3 "$root/scripts/chart-network-peers-test.py"
 
 fixture="$(mktemp -d "${TMPDIR:-/tmp}/native-plugin-check.XXXXXX")"
 trap 'rm -rf -- "$fixture"' EXIT
@@ -78,7 +81,7 @@ assert "app.kubernetes.io/name: control-plane" in policy
 assert "app.kubernetes.io/instance: platform-orchestrator" in policy
 assert "gateway.envoyproxy.io/owning-gateway-namespace: platform-orchestrator" in policy
 assert "gateway.envoyproxy.io/owning-gateway-name: platform-orchestrator-backend-gateway" in policy
-assert "cnpg.io/cluster: platform-orchestrator-cnpg-databases" in policy
+assert "cnpg.io/podRole: instance" in policy
 assert "k8s-app: kube-dns" in policy
 assert "port: 8080" in policy
 assert "port: 10443" in policy
@@ -159,7 +162,7 @@ init_containers = job.split("\n      initContainers:", 1)[1].split("\n      cont
 assert "migration-profile" not in init_containers
 assert "migration-database" not in init_containers
 policy = next(document for document in rendered.split("\n---") if re.search(r"^kind: NetworkPolicy$", document, re.M) and "-migration\n" in document)
-assert "platform-orchestrator-cnpg-databases" in policy
+assert "cnpg.io/podRole: instance" in policy
 assert "k8s-app: kube-dns" in policy
 assert "owning-gateway" not in policy
 assert "migration-database-ca" not in rendered
@@ -576,6 +579,12 @@ runtime_digest="$("$root/scripts/build-runtime-image.sh" "$fixture/runtime-image
 test "$("$root/scripts/build-runtime-image.sh" "$fixture/runtime-image-again")" = "$runtime_digest"
 oras manifest fetch --oci-layout "$fixture/runtime-image@$runtime_digest" |
   jq -e '[.manifests[].platform | "\(.os)/\(.architecture)"] | sort == ["linux/amd64", "linux/arm64"]' >/dev/null
+# A plugin image is built only after every gate of a fetched package. No
+# refusal test can reach the gates behind unpack-archive, so hold the calls.
+for gate in 'launcher unpack-archive ' 'launcher verify-publisher ' '-- verify-blob --insecure-ignore-tlog' \
+  '-- verify-blob-attestation' 'launcher validate '; do
+  grep -qF -- "$gate" scripts/build-plugin-image.sh
+done
 grep -qx 'USER 65532:65532' Dockerfile.runtime
 grep -qx 'ENTRYPOINT \["/runtime"\]' Dockerfile.runtime
 for architecture in amd64 arm64; do
@@ -598,7 +607,6 @@ ui_args=(
   --set ui.gateway.enabled=true --set ui.gateway.className=envoy-gateway
   --set ui.gateway.hostname=plugins.example.test --set ui.gateway.certificateSecretName=plugin-ui-tls
   --set ui.gateway.issuerName=existing-issuer
-  --set-json 'networkPolicy.additionalIngress=[{"from":[{"namespaceSelector":{"matchLabels":{"kubernetes.io/metadata.name":"envoy-gateway-system"}},"podSelector":{"matchLabels":{"gateway.envoyproxy.io/owning-gateway-name":"native-plugin-ui"}}}],"ports":[{"protocol":"TCP","port":8081}]}]'
   --set-json 'pluginSecretFiles=[{"name":"backend-only","secretName":"backend-credentials","mountPath":"/run/secrets/backend","items":[{"key":"token","path":"token"}]}]'
 )
 helm template native-ui charts/native-plugin-runtime "${ui_args[@]}" >"$fixture/ui.yaml"
@@ -619,7 +627,7 @@ assert deployment.count("scheme: HTTPS") == 3
 service = next(doc for doc in rendered.split("\n---") if re.search(r"^kind: Service$", doc, re.M))
 assert "targetPort: ui" in service
 policy = next(doc for doc in rendered.split("\n---") if re.search(r"^kind: NetworkPolicy$", doc, re.M) and "\n  name: native-ui-native-plugin-runtime\n" in doc)
-assert "gateway.envoyproxy.io/owning-gateway-name: native-plugin-ui" in policy
+assert 'gateway.envoyproxy.io/owning-gateway-name: "native-ui-native-plugin-runtime-ui"' in policy
 assert "port: 8081" in policy
 assert "kind: Gateway" in rendered and "kind: Certificate" in rendered
 assert "hostname: \"plugins.example.test\"" in rendered
@@ -636,10 +644,6 @@ if helm template native-ui charts/native-plugin-runtime "${ui_args[@]}" --set-st
 fi
 if helm template native-ui charts/native-plugin-runtime "${ui_args[@]}" --set ui.gateway.hostname=console.example.test >/dev/null 2>&1; then
   echo "chart accepted the Console hostname for plugin UI" >&2
-  exit 1
-fi
-if helm template native-ui charts/native-plugin-runtime "${ui_args[@]}" --set-json 'networkPolicy.additionalIngress=[]' >/dev/null 2>&1; then
-  echo "chart accepted UI networking without an explicit Gateway ingress rule" >&2
   exit 1
 fi
 

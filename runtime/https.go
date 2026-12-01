@@ -106,21 +106,28 @@ func downloadPackage(raw, hash, credentialsPath, caPath, destination string, red
 	if response.ContentLength > httpsArchiveLimit || response.Header.Get("Content-Encoding") != "" {
 		return errors.New("HTTPS package exceeds the archive limit or has an unsupported encoding")
 	}
+	return storeArchive(response.Body, hash, destination)
+}
+
+// storeArchive writes source to a new file at destination and succeeds only
+// for the approved archive: within the archive limit and with that SHA256.
+// The caller owns the destination directory and removes a refused file with it.
+func storeArchive(source io.Reader, hash, destination string) error {
 	file, err := os.OpenFile(destination, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0600)
 	if err != nil {
 		return err
 	}
 	defer file.Close()
 	checksum := sha256.New()
-	size, err := io.Copy(io.MultiWriter(file, checksum), io.LimitReader(response.Body, httpsArchiveLimit+1))
+	size, err := io.Copy(io.MultiWriter(file, checksum), io.LimitReader(source, httpsArchiveLimit+1))
 	if err != nil {
-		return errors.New("HTTPS package download interrupted")
+		return errors.New("package archive transfer interrupted")
 	}
 	if size > httpsArchiveLimit {
-		return errors.New("HTTPS package exceeds the archive limit")
+		return errors.New("package archive exceeds the archive limit")
 	}
 	if hex.EncodeToString(checksum.Sum(nil)) != hash {
-		return errors.New("HTTPS package archive SHA256 does not match approved release")
+		return errors.New("package archive SHA256 does not match approved release")
 	}
 	return file.Close()
 }
@@ -219,12 +226,47 @@ func allZero(data []byte) bool {
 
 func fetchHTTPS(args []string) error {
 	flags := flag.NewFlagSet("fetch-https", flag.ContinueOnError)
-	flags.SetOutput(io.Discard)
 	url := flags.String("url", "", "approved HTTPS archive URL")
-	hash := flags.String("archive-sha256", "", "approved archive SHA256")
 	credentials := flags.String("credentials", "", "single-host dockerconfigjson Basic credentials file")
 	ca := flags.String("ca-file", "", "independent public TLS CA file")
 	redirectHosts := flags.String("redirect-hosts", "", "approved exact HTTPS redirect hosts, comma separated")
+	return materializeArchive(flags, args, func(hash, destination string) error {
+		hosts := []string{}
+		if *redirectHosts != "" {
+			hosts = strings.Split(*redirectHosts, ",")
+		}
+		return downloadPackage(*url, hash, *credentials, *ca, destination, hosts...)
+	})
+}
+
+// unpackArchive is fetch-https for an archive that is already on disk, for
+// example to build a plugin image from a published package. The file is
+// copied while it is hashed, so the verified bytes are the unpacked bytes.
+func unpackArchive(args []string) error {
+	flags := flag.NewFlagSet("unpack-archive", flag.ContinueOnError)
+	path := flags.String("archive", "", "downloaded plugin-only OCI archive")
+	return materializeArchive(flags, args, func(hash, destination string) error {
+		source, err := os.Open(*path)
+		if err != nil {
+			return errors.New("package archive file unavailable")
+		}
+		defer source.Close()
+		if info, err := source.Stat(); err != nil || !info.Mode().IsRegular() {
+			return errors.New("package archive file unavailable")
+		}
+		return storeArchive(source, hash, destination)
+	})
+}
+
+// materializeArchive owns the sequence every archive source shares: parse the
+// approved pins, refuse stale output, load the trust bootstrap, obtain the
+// archive, verify its signed graph and write the package and evidence files.
+// acquire must leave the archive with the given SHA256 at destination. It runs
+// only after the output and trust checks, so no source spends credentials or
+// network on a request that cannot succeed.
+func materializeArchive(flags *flag.FlagSet, args []string, acquire func(hash, destination string) error) error {
+	flags.SetOutput(io.Discard)
+	hash := flags.String("archive-sha256", "", "approved archive SHA256")
 	output := flags.String("package-dir", "", "empty package destination")
 	evidence := flags.String("evidence-dir", "", "empty signature and attestation destination")
 	bootstrapPath := flags.String("trust-bootstrap", "", "independent operator trust bootstrap")
@@ -242,15 +284,16 @@ func fetchHTTPS(args []string) error {
 	}
 	if flags.NArg() != 0 || !validSHA256(*hash) || !pluginIDPattern.MatchString(m.PluginID) || !versionPattern.MatchString(m.PluginVersion) || !validDigest(m.Package.Digest) || !validSHA256(m.Package.ManifestSHA256) || !validDigest(m.Package.Signature) ||
 		(m.Package.SBOM != "" && !validDigest(m.Package.SBOM)) || (m.Package.Provenance != "" && !validDigest(m.Package.Provenance)) || (*installed != "" && !validDigest(*installed)) || !filepath.IsAbs(*output) || !filepath.IsAbs(*evidence) || *output == *evidence {
-		return errors.New("HTTPS fetch requires approved identity/version, archive/package/manifest/signature pins and separate absolute output directories")
+		return errors.New("package archive requires approved identity/version, archive/package/manifest/signature pins and separate absolute output directories")
 	}
-	// Reject stale output before credentials or network use. This command is for
-	// an init container's fresh emptyDir, never an in-place installation update.
+	// Reject stale output before credentials or network use. The destination is
+	// an init container's fresh emptyDir or a fresh build directory, never an
+	// in-place installation update.
 	for _, dir := range []string{*output, *evidence} {
 		entries, err := os.ReadDir(dir)
 		info, statErr := os.Lstat(dir)
 		if err != nil || statErr != nil || !info.IsDir() || len(entries) != 0 {
-			return errors.New("HTTPS output directories must be empty real directories")
+			return errors.New("output directories must be empty real directories")
 		}
 	}
 	bootstrap, err := loadTrustBootstrap(*bootstrapPath)
@@ -266,11 +309,7 @@ func fetchHTTPS(args []string) error {
 	}
 	defer os.RemoveAll(temporary)
 	archive := filepath.Join(temporary, "plugin.tar")
-	hosts := []string{}
-	if *redirectHosts != "" {
-		hosts = strings.Split(*redirectHosts, ",")
-	}
-	if err := downloadPackage(*url, *hash, *credentials, *ca, archive, hosts...); err != nil {
+	if err := acquire(*hash, archive); err != nil {
 		return err
 	}
 	layoutDir := filepath.Join(temporary, "layout")

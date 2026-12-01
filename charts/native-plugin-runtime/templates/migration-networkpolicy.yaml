@@ -14,12 +14,7 @@ spec:
   ingress: []
   egress:
     - to:
-        - namespaceSelector:
-            matchLabels:
-              {{- toYaml .Values.networkPolicy.database.namespaceSelector | nindent 14 }}
-          podSelector:
-            matchLabels:
-              {{- toYaml .Values.networkPolicy.database.podSelector | nindent 14 }}
+        {{- include "native-plugin-runtime.databasePeer" . | nindent 8 }}
       ports:
         - protocol: TCP
           port: {{ .Values.networkPolicy.database.port }}

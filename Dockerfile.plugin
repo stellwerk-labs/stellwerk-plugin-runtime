@@ -1,0 +1,8 @@
+# A plugin image: the runtime image plus one verified package and the validation
+# receipt of the image's platform. scripts/build-plugin-image.sh prepares the
+# build context and passes the runtime image.
+ARG RUNTIME_IMAGE
+FROM ${RUNTIME_IMAGE}
+ARG TARGETARCH
+COPY --chown=65532:65532 package /package
+COPY --chown=65532:65532 state-${TARGETARCH}/runtime-state.json /package/runtime-state.json

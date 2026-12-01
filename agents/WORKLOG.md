@@ -105,3 +105,27 @@ recovery receipt are retained outside the repository. No full check was replayed
 Current compiler-selection readback confirms Go 1.26.11 through the Go launcher.
 The unchanged hosted release workflow must still qualify both native Linux
 architectures, complete installation paths and original release artifacts.
+
+## Plugin image transport (local preparation)
+
+Pinned the order "refuse stale output, load trust, then obtain the archive" with
+a test, moved the shared archive sequence of `fetch-https` into one function and
+added `unpack-archive` for a local archive. Added the `image` transport to the
+chart for Deployment and migration Job, with schema rules, a render test and
+[image delivery](../docs/image-delivery.md). The normal check and the kind
+development lifecycle pass; `oci` and `https` renders are unchanged apart from
+the notes text, which now names the HTTPS package digest.
+`scripts/build-plugin-image.sh` builds a plugin image from a published archive
+after every gate, and `scripts/plugin-image-test.sh` builds one from a signed
+probe package, runs it without a package mount and checks that a foreign
+publisher or a changed archive builds nothing. CI runs that test after the
+init chain. The `fetch-https` error texts no longer say HTTPS; mention that in
+the release notes.
+
+## Runtime 0.2.0 preparation
+
+Prepared 0.2.0 source metadata, chart and appVersion, the CI build version and
+the release notes for the image transport, `unpack-archive`, the image build
+script and the chart's `global` and `nameOverride` values. Every CI step ran
+locally at the candidate commit before the branch was pushed. Publication
+remains separate from this preparation.

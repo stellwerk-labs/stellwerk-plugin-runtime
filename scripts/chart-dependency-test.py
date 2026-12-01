@@ -32,6 +32,18 @@ class ChartDependencyTests(unittest.TestCase):
                          {"Deployment", "NetworkPolicy", "Service", "ServiceAccount"})
         self.assertEqual(set(re.findall(r"^  name: (\S+)$", result.stdout, re.M)), {"probe-runtime"})
 
+    def test_a_name_override_keeps_the_resource_names_of_an_existing_installation(self):
+        result = subprocess.run(
+            ["helm", "template", "probe", str(CHART), "--set=enabled=true", "--set-string=nameOverride=plugin",
+             "--set-string=plugin.id=dev.stellwerk.native-probe", "--set-string=plugin.version=1.0.0",
+             "--set-string=trust.mode=managed-key-no-tlog", "--set-string=package.transport=image",
+             "--set-string=package.manifestSHA256=" + "a" * 64,
+             "--set-string=images.runtime=registry.invalid/plugin@sha256:" + "b" * 64],
+            capture_output=True, text=True, timeout=20)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(set(re.findall(r"^  name: (\S+)$", result.stdout, re.M)), {"probe-plugin"})
+        self.assertIn("app.kubernetes.io/name: plugin\n", result.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

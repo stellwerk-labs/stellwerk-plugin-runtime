@@ -5,6 +5,7 @@
   "required": ["hostAliases"],
   "properties": {
     "global": {"type": "object"},
+    "nameOverride": {"type": "string", "pattern": "^([a-z0-9]([-a-z0-9]*[a-z0-9])?)?$", "maxLength": 40},
     "enabled": {"type": "boolean"},
     "replicaCount": {"type": "integer", "minimum": 0},
     "hostAliases": {

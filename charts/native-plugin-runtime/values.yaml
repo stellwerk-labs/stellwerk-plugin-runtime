@@ -1,6 +1,10 @@
 # The chart is inert unless an operator supplies all immutable package inputs.
 enabled: false
 
+# Second part of every resource name (<release>-<name>). Empty uses the chart
+# name, or its alias when a parent chart includes this chart.
+nameOverride: ""
+
 plugin:
   id: ""
   version: ""

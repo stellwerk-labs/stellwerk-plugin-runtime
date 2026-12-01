@@ -121,3 +121,11 @@ probe package, runs it without a package mount and checks that a foreign
 publisher or a changed archive builds nothing. CI runs that test after the
 init chain. The `fetch-https` error texts no longer say HTTPS; mention that in
 the release notes.
+
+## Runtime 0.2.0 preparation
+
+Prepared 0.2.0 source metadata, chart and appVersion, the CI build version and
+the release notes for the image transport, `unpack-archive`, the image build
+script and the chart's `global` and `nameOverride` values. Every CI step ran
+locally at the candidate commit before the branch was pushed. Publication
+remains separate from this preparation.

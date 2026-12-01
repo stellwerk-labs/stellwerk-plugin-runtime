@@ -1,7 +1,7 @@
 # Plugin image delivery
 
-Use a runtime and chart release that has the `image` transport and
-`unpack-archive`; an older chart refuses the transport.
+Use runtime and chart 0.2.0 or later. An older chart refuses the transport,
+and an older runtime has no `unpack-archive`.
 
 With `package.transport: image` the plugin package is part of the image that
 `images.runtime` names. The Pod downloads nothing and runs no verification init

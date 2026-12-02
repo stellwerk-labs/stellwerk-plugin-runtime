@@ -71,3 +71,18 @@
   a Pod. One function owns the shared sequence and takes the archive source as
   a callback, so no source can run before the output and trust checks.
 - Keep the `initContainers:` key when the chain is empty; the API accepts null.
+
+## Licence trust in the plugin manifest
+
+- Accept `entitlement.trust` as raw JSON and refuse it, as the control plane
+  does before it parses the document, without mode `required`, when it is not
+  an object (`null` included) and above 64 KiB of the bytes as written. The
+  launcher parses nothing further: the control plane is the only licence
+  verifier, and a second parser of the trust schema would drift from it.
+- Keep the trust out of the validation receipt. The receipt's manifest digest
+  already binds the exact manifest bytes, receipts baked into plugin images
+  keep their format, and a copy would not fit the receipt's 64 KiB read
+  bound. Comparing compacted trust bytes, as first designed, is unnecessary.
+- Model the manifest's entitlement as the receipt's declaration plus the
+  trust (`packageEntitlement` embeds `entitlementDeclaration`), the shape the
+  control plane uses for the same document.

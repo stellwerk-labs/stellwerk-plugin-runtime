@@ -3,6 +3,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"os"
@@ -143,6 +145,26 @@ func TestRunHandsThePluginItsInstallationAndVerifiedPackageDigest(t *testing.T) 
 		if strings.HasPrefix(item, "HOME=") || strings.HasPrefix(item, "RUNTIME_TEST_") || item == "STELLWERK_PACKAGE_SHA256="+strings.Repeat("0", 64) {
 			t.Fatalf("plugin environment carries %s", item)
 		}
+	}
+}
+
+// Core registers a plugin manifest under the SHA-256 of its exact bytes. A
+// manifest with licence trust, written with whitespace, still makes the
+// plugin report exactly that digest, never one of re-encoded bytes.
+func TestRunReportsTheDigestOfTheExactManifestBytesWithLicenceTrust(t *testing.T) {
+	in := fixture(t)
+	raw := declareEntitlement(t, &in, requiredWithTrust(licenceTrust))
+	if err := validate(in); err != nil {
+		t.Fatal(err)
+	}
+	plugin, err := prepareLaunch(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer plugin.image.Close()
+	sum := sha256.Sum256(raw)
+	if reported := packageDigestEnvironment + "=" + hex.EncodeToString(sum[:]); !slices.Contains(plugin.env, reported) {
+		t.Fatalf("plugin environment lacks %s: %q", reported, plugin.env)
 	}
 }
 

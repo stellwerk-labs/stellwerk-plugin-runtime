@@ -293,7 +293,7 @@ func TestEntitlementValidationReceiptCannotStripRequirement(t *testing.T) {
 	if err := json.Unmarshal(raw, &manifest); err != nil {
 		t.Fatal(err)
 	}
-	manifest.Entitlement = &entitlementDeclaration{Mode: "required", Features: []string{"feature-a"}}
+	manifest.Entitlement = &packageEntitlement{entitlementDeclaration: entitlementDeclaration{Mode: "required", Features: []string{"feature-a"}}}
 	raw, err = json.Marshal(manifest)
 	if err != nil {
 		t.Fatal(err)
@@ -306,7 +306,7 @@ func TestEntitlementValidationReceiptCannotStripRequirement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !sameEntitlement(manifest.Entitlement, state.Entitlement) {
+	if !sameEntitlement(manifest.Entitlement.declaration(), state.Entitlement) {
 		t.Fatal("receipt lost entitlement requirements")
 	}
 	state.Entitlement = nil
@@ -315,5 +315,86 @@ func TestEntitlementValidationReceiptCannotStripRequirement(t *testing.T) {
 	}
 	if _, _, err := validatedPackage(in); err == nil {
 		t.Fatal("accepted receipt with stripped entitlement")
+	}
+}
+
+// licenceTrust is a licence trust document in the shape Core verifies,
+// written with whitespace as a publisher may write it. The launcher never
+// reads the key, so it is a placeholder.
+const licenceTrust = `{
+  "schema_version": 1, "trust_class": "production",
+  "issuers": [{"id": "example", "plugin_ids": ["dev.stellwerk.probe"], "keys": [{"kid": "example-1",
+    "public_key_pem": "-----BEGIN PUBLIC KEY-----\n...", "purposes": ["grant", "revocation"], "valid_from": 0, "valid_until": 0}]}]}`
+
+// requiredWithTrust is an entitlement declaration that requires a licence and
+// brings the given trust JSON.
+func requiredWithTrust(trust string) string {
+	return `{"mode": "required", "features": ["feature-a"], "limits": [], "trust": ` + trust + `}`
+}
+
+// declareEntitlement adds the entitlement JSON byte for byte to the fixture's
+// plugin manifest and returns the new manifest.
+func declareEntitlement(t *testing.T, in *inputs, entitlement string) []byte {
+	t.Helper()
+	raw, err := os.ReadFile(in.manifestPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw = append(raw[:len(raw)-1], `,"entitlement":`+entitlement+`}`...)
+	replaceManifest(t, in, raw)
+	return raw
+}
+
+// A package that requires a licence may bring its licence trust: validate
+// accepts it and run's re-verification matches the receipt.
+func TestALicensedPackageMayBringItsLicenceTrust(t *testing.T) {
+	in := fixture(t)
+	declareEntitlement(t, &in, requiredWithTrust(licenceTrust))
+	if err := validate(in); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := validatedPackage(in); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestLicenceTrustRefusals(t *testing.T) {
+	for _, test := range []struct{ name, entitlement, refusal string }{
+		{"without a licence requirement", `{"mode": "none", "features": [], "limits": [], "trust": ` + licenceTrust + `}`,
+			"only a package whose entitlement mode is required brings licence trust"},
+		{"null", requiredWithTrust("null"), "licence trust must be a JSON object"},
+		{"not an object", requiredWithTrust("[" + licenceTrust + "]"), "licence trust must be a JSON object"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			in := fixture(t)
+			declareEntitlement(t, &in, test.entitlement)
+			if err := validate(in); err == nil || !strings.Contains(err.Error(), test.refusal) {
+				t.Fatalf("expected %q, got %v", test.refusal, err)
+			}
+		})
+	}
+}
+
+// Core parses licence trust of at most 64 KiB as written in the manifest; the
+// launcher draws the same line. The space after the colon makes the document
+// one byte longer than its compacted form, so a launcher that measured
+// compacted bytes would accept the larger one. At the limit the receipt must
+// still be readable: it records no trust.
+func TestLicenceTrustIsBoundedAsCoreBoundsIt(t *testing.T) {
+	padded := func(size int) string {
+		return `{"padding": "` + strings.Repeat("x", size-len(`{"padding": ""}`)) + `"}`
+	}
+	in := fixture(t)
+	declareEntitlement(t, &in, requiredWithTrust(padded(64<<10)))
+	if err := validate(in); err != nil {
+		t.Fatalf("refused licence trust at the size limit: %v", err)
+	}
+	if _, _, err := validatedPackage(in); err != nil {
+		t.Fatalf("run refused the package with licence trust at the size limit: %v", err)
+	}
+	in = fixture(t)
+	declareEntitlement(t, &in, requiredWithTrust(padded(64<<10+1)))
+	if err := validate(in); err == nil || !strings.Contains(err.Error(), "licence trust exceeds 64 KiB") {
+		t.Fatalf("expected the size refusal above the limit, got %v", err)
 	}
 }

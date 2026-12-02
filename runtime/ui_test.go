@@ -58,13 +58,7 @@ func uiFixture(t *testing.T) inputs {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(in.manifestPath, 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(in.manifestPath, manifestBytes, 0444); err != nil {
-		t.Fatal(err)
-	}
-	in.expectedHash = digest(manifestBytes)
+	replaceManifest(t, &in, manifestBytes)
 	if err := validate(in); err != nil {
 		t.Fatal(err)
 	}
@@ -232,10 +226,7 @@ func TestUIAssetManifestBoundsAndPaths(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if err := os.WriteFile(in.manifestPath, manifestData, 0444); err != nil {
-				t.Fatal(err)
-			}
-			in.expectedHash = digest(manifestData)
+			replaceManifest(t, &in, manifestData)
 			if err := validate(in); err == nil {
 				t.Fatal("invalid digest-bound UI manifest was accepted")
 			}

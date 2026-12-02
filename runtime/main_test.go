@@ -51,6 +51,19 @@ func packageFixture(t *testing.T, pluginID string, binary []byte) inputs {
 	}
 }
 
+// replaceManifest writes raw as the fixture's plugin manifest and approves
+// its digest.
+func replaceManifest(t *testing.T, in *inputs, raw []byte) {
+	t.Helper()
+	if err := os.Chmod(in.manifestPath, 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(in.manifestPath, raw, 0644); err != nil {
+		t.Fatal(err)
+	}
+	in.expectedHash = digest(raw)
+}
+
 func TestValidateAndReload(t *testing.T) {
 	in := fixture(t)
 	if err := validate(in); err != nil {
@@ -170,14 +183,7 @@ func TestStrictManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	data = append(data[:len(data)-1], []byte(`,"unexpected":true}`)...)
-	if err := os.Chmod(in.manifestPath, 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(in.manifestPath, data, 0444); err != nil {
-		t.Fatal(err)
-	}
-	in.expectedHash = digest(data)
+	replaceManifest(t, &in, append(data[:len(data)-1], []byte(`,"unexpected":true}`)...))
 	if err := validate(in); err == nil {
 		t.Fatal("accepted unknown manifest field")
 	}
@@ -292,13 +298,7 @@ func TestEntitlementValidationReceiptCannotStripRequirement(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := os.Chmod(in.manifestPath, 0644); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(in.manifestPath, raw, 0444); err != nil {
-		t.Fatal(err)
-	}
-	in.expectedHash = digest(raw)
+	replaceManifest(t, &in, raw)
 	if err := validate(in); err != nil {
 		t.Fatal(err)
 	}

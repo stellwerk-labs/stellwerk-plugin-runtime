@@ -51,3 +51,11 @@ References: [ORAS remote options](https://github.com/oras-project/oras/blob/v1.3
   the other transports gain blank lines in the rendered manifest.
 - `validate --platform` writes the receipt for a foreign architecture, so a
   multi-platform plugin image needs no emulation.
+
+## Licence trust
+
+- `encoding/json` decodes `"trust": null` into a `json.RawMessage` as the bytes
+  `null`, not as nil; an absent field stays nil. Refusing null needs its own
+  check, and a nil `RawMessage` field without `omitempty` encodes as `null`.
+- `os.WriteFile` applies its mode only when it creates the file; on an
+  existing file the mode argument does nothing.

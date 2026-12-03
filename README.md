@@ -17,6 +17,63 @@ The repository contains:
 The plugin contract is `v1alpha` and covers first-party Stellwerk plugins only.
 It is not yet a stable partner contract.
 
+## What a plugin brings
+
+A plugin release is a signed package and a Helm chart of its own that runs the
+package with this runtime. Together they must contain the following.
+
+The package ([Package format](#package-format)):
+
+- `plugin-manifest.json`, the plugin manifest. Its SHA-256 is the package
+  digest: the operator approves it as `package.manifestSHA256`, and the
+  running plugin reports it to the control plane.
+  - A licensed plugin declares `entitlement` with `mode` `required`, its
+    features and no limits. To bring its own licence trust it adds `trust`,
+    in which every issuer's `plugin_ids` is exactly the plugin's own ID. The
+    control plane refuses a trust document that names another plugin, or
+    several, or that it cannot parse.
+  - An unlicensed plugin omits `entitlement` or declares `mode` `none`.
+- One static Linux executable per platform at `bin/linux/<arch>/plugin`. Under
+  `run` it listens on `PLUGIN_LISTEN`, answers the chart's probes at
+  `probes.path` (default `/health`), reports `STELLWERK_INSTALLATION_ID` and
+  `STELLWERK_PACKAGE_SHA256` in its status at
+  `/.well-known/stellwerk/plugin-status` ([Execution](#execution)) and shuts
+  down on `SIGTERM`. The migration Job runs the same executable with the
+  migration profile named by `STELLWERK_PLUGIN_CONFIG_FILE`
+  ([Migration phase](#migration-phase)).
+- Optionally `registration-manifest.json`, the registration manifest the
+  control plane serves for the package. It has no `trust`: licence trust
+  belongs in the plugin manifest only.
+- Optionally the UI manifest and assets, `LICENSE` and `licenses/`.
+- With `managed-key-no-tlog`, the detached signature and the SBOM and
+  provenance attestations as referrers of the package ([Trust](#trust)).
+
+The chart follows the plugin chart contract, from which the Stellwerk CLI
+derives an installation:
+
+- `Chart.yaml` has a `name`, which is the default release name, a `version`
+  and a dependency on `native-plugin-runtime` with the alias `runtime`.
+- The chart's own `values.yaml` sets, under `runtime`, `plugin.id`,
+  `plugin.version`, `plugin.port`, `package.manifestSHA256`,
+  `workloadIdentity.audience` and `ui.enabled`; the runtime chart's defaults
+  do not count. It also fixes the package input of its release, for example
+  `package.transport: image` with the plugin image in `images.runtime`
+  ([plugin image delivery](docs/image-delivery.md)).
+- `files/registration-manifest.json` is the registration manifest.
+- `files/plugin-manifest.json` holds the exact bytes of the package's plugin
+  manifest, so its SHA-256 equals `runtime.package.manifestSHA256`. A package
+  that brings licence trust needs it: the control plane takes the trust from
+  these bytes when the package is registered. The runtime chart does not read
+  the file; `run` checks the plugin manifest in the package against the same
+  hash.
+
+The names follow from the release name and the alias: the Deployment,
+Service, ServiceAccount and NetworkPolicy are `<release>-runtime`, the
+migration Job and its ServiceAccount `<release>-runtime-migration`. The
+workload identity binding names the ServiceAccount `<release>-runtime`, so the
+chart leaves `runtime.nameOverride` and `runtime.serviceAccount` at their
+defaults.
+
 ## Package format
 
 A package is an OCI Image Specification 1.1 artifact with artifact type
@@ -37,6 +94,28 @@ optional UI manifest digest and an optional entitlement declaration. Unknown
 fields, trailing JSON, non-canonical versions and unexpected paths are
 rejected. Tags are an authoring convenience; installations pin the package by
 digest.
+
+The entitlement declaration states what the plugin requires, not a licence.
+An unlicensed plugin omits it or declares `mode` `none` with no features or
+limits. A licensed plugin declares `mode` `required`, 1 to 64 sorted, unique
+feature slugs in `features` and no `limits`, and may add `trust`: the licence
+trust of its plugin, the document with the issuer public keys the control
+plane verifies the plugin's licences against:
+
+```json
+"entitlement": {"mode": "required", "features": ["reports"], "limits": [],
+  "trust": {"schema_version": 1, "trust_class": "production", "issuers": [{
+    "id": "example", "plugin_ids": ["dev.example.plugin"],
+    "keys": [{"kid": "...", "public_key_pem": "-----BEGIN PUBLIC KEY-----\n...",
+              "purposes": ["grant", "revocation"], "valid_from": 0, "valid_until": 0}]}]}}
+```
+
+The runtime refuses `trust` in a package whose mode is not `required`, a
+`trust` that is not a JSON object (`"trust": null` is refused, not read as
+absent) and one larger than 64 KiB as written in the manifest. It checks
+nothing else in it: the control plane parses the document (see
+[Trust](#trust)). A plugin manifest with `trust`
+requires runtime 0.2.0-rc.2 or later; older runtimes refuse the unknown field.
 
 Every layer must carry its title, a unique clean path from the table above,
 within fixed size limits (plugin manifest 256 KiB, executables 256 MiB, UI
@@ -181,7 +260,8 @@ package:
 - Each plugin ID belongs to exactly one publisher and each key to one entry.
   The bundle must name a pinned key by its Cosign hint (`keyId`), carry no
   certificate of its own and hold a message signature over the exact OCI
-  manifest. A key shipped in a package or bundle never establishes trust.
+  manifest. A key shipped in a package or bundle never establishes publisher
+  trust.
 - Without a transparency log the signing time is unprovable, so a key's
   validity window gates new installations only. Once an installation
   succeeded, the installer records its digest in `package.installedDigest`;
@@ -208,9 +288,19 @@ package:
 - Publisher signing keys and entitlement issuer keys are separate keys.
 
 Signatures authenticate code; they do not sandbox it. Native plugins share the
-node kernel with other workloads. An entitlement declaration in the manifest
-states a requirement; the control plane verifies licences against its own
-issuer trust, the launcher never sees licence keys.
+node kernel with other workloads.
+
+An entitlement declaration in the manifest states a requirement, not a
+licence. A licensed package may carry the licence trust of its plugin
+(`entitlement.trust`), the public issuer keys the control plane verifies that
+plugin's licences against. The launcher carries the trust as part of the
+manifest and does not use it: it checks only the place, type and size of the
+document, never reads its keys, verifies no licence and holds no private key.
+The trust is bound to the package like every manifest field. The publisher's
+signature covers the plugin manifest through the OCI manifest, and the control
+plane uses the trust only from a registered plugin manifest whose SHA-256 the
+running plugin reports as `STELLWERK_PACKAGE_SHA256`. A package without trust
+leaves licence trust to the control plane's own configuration.
 
 Offline signing and verification use the digest-pinned official Cosign image
 with networking disabled:
@@ -490,7 +580,8 @@ bundle/
 ```
 
 The licence (entitlement) is delivered separately and is never part of a
-bundle; no sources are included. The ORAS and Cosign indexes hold the
+bundle; a licensed package's public licence trust is part of its plugin
+manifest. No sources are included. The ORAS and Cosign indexes hold the
 upstream linux/amd64 and linux/arm64 manifests of the indexes pinned in
 `scripts/images.sh`, with their digests unchanged.
 

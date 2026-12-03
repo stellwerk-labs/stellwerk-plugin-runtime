@@ -24,7 +24,10 @@ import (
 const (
 	manifestLimit = 256 << 10
 	binaryLimit   = 256 << 20
-	protocolV1    = 1
+	// licenceTrustLimit is the size of the largest licence trust document
+	// Core parses.
+	licenceTrustLimit = 64 << 10
+	protocolV1        = 1
 )
 
 var (
@@ -54,22 +57,60 @@ type executable struct {
 }
 
 type packageManifest struct {
-	SchemaVersion   int                     `json:"schemaVersion"`
-	PluginID        string                  `json:"pluginId"`
-	PluginVersion   string                  `json:"pluginVersion"`
-	RuntimeProfile  string                  `json:"runtimeProfile"`
-	ProtocolVersion int                     `json:"protocolVersion"`
-	Executables     map[string]executable   `json:"executables"`
-	UI              *executable             `json:"ui,omitempty"`
-	Entitlement     *entitlementDeclaration `json:"entitlement,omitempty"`
+	SchemaVersion   int                   `json:"schemaVersion"`
+	PluginID        string                `json:"pluginId"`
+	PluginVersion   string                `json:"pluginVersion"`
+	RuntimeProfile  string                `json:"runtimeProfile"`
+	ProtocolVersion int                   `json:"protocolVersion"`
+	Executables     map[string]executable `json:"executables"`
+	UI              *executable           `json:"ui,omitempty"`
+	Entitlement     *packageEntitlement   `json:"entitlement,omitempty"`
 }
 
 // A declaration states package requirements, not a verified licence. Core
-// owns issuer trust and authorization; this launcher never receives those keys.
+// verifies licences and authorizes every licensed effect.
 type entitlementDeclaration struct {
 	Mode     string   `json:"mode"`
 	Features []string `json:"features"`
 	Limits   []string `json:"limits"`
+}
+
+// packageEntitlement is the manifest's entitlement object: the declaration
+// plus optional licence trust. A package that requires a licence may bring its
+// plugin's licence trust, the public trust document Core verifies the plugin's
+// licence grants against. The launcher verifies no licence and never reads the
+// trust's keys.
+type packageEntitlement struct {
+	entitlementDeclaration
+	Trust json.RawMessage `json:"trust,omitempty"`
+}
+
+// declaration is the part of the entitlement the validation receipt records.
+// The receipt's manifest digest already binds the trust.
+func (e *packageEntitlement) declaration() *entitlementDeclaration {
+	if e == nil {
+		return nil
+	}
+	return &e.entitlementDeclaration
+}
+
+// validateLicenceTrust refuses trust that Core refuses before it parses the
+// document. The strict manifest decoding has checked the JSON, so an object is
+// exactly a value that starts with '{'. A RawMessage keeps "trust": null as
+// the bytes null, not as nil, so null is refused, not taken for absent trust.
+func validateLicenceTrust(entitlement *packageEntitlement) error {
+	if entitlement == nil || entitlement.Trust == nil {
+		return nil
+	}
+	switch {
+	case entitlement.Mode != "required":
+		return errors.New("plugin_incompatible: only a package whose entitlement mode is required brings licence trust")
+	case !bytes.HasPrefix(entitlement.Trust, []byte("{")):
+		return errors.New("plugin_incompatible: licence trust must be a JSON object")
+	case len(entitlement.Trust) > licenceTrustLimit:
+		return errors.New("plugin_incompatible: licence trust exceeds 64 KiB")
+	}
+	return nil
 }
 
 func validateEntitlement(declaration *entitlementDeclaration) error {
@@ -202,7 +243,10 @@ func loadAndValidate(in inputs) (verifiedPackage, error) {
 	if !versionPattern.MatchString(manifest.PluginVersion) || manifest.PluginVersion != in.expectedVer {
 		return verifiedPackage{}, errors.New("plugin_incompatible: plugin version")
 	}
-	if err := validateEntitlement(manifest.Entitlement); err != nil {
+	if err := validateEntitlement(manifest.Entitlement.declaration()); err != nil {
+		return verifiedPackage{}, err
+	}
+	if err := validateLicenceTrust(manifest.Entitlement); err != nil {
 		return verifiedPackage{}, err
 	}
 	selected, ok := manifest.Executables[in.platform]
@@ -295,7 +339,7 @@ func validate(in inputs) error {
 	return writeValidationState(in, validationState{
 		SchemaVersion: 1, PluginID: pkg.manifest.PluginID, PluginVersion: pkg.manifest.PluginVersion,
 		Platform: in.platform, ManifestSHA256: pkg.manifestHash, ExecutablePath: pkg.selected.Path,
-		ExecutableHash: pkg.selected.SHA256, TrustState: in.trustState, Entitlement: pkg.manifest.Entitlement,
+		ExecutableHash: pkg.selected.SHA256, TrustState: in.trustState, Entitlement: pkg.manifest.Entitlement.declaration(),
 	})
 }
 
@@ -348,7 +392,7 @@ func validatedPackage(in inputs) (verifiedPackage, validationState, error) {
 	}
 	if state.SchemaVersion != 1 || state.PluginID != pkg.manifest.PluginID || state.PluginVersion != pkg.manifest.PluginVersion ||
 		state.Platform != in.platform || state.ManifestSHA256 != pkg.manifestHash || state.ExecutablePath != pkg.selected.Path ||
-		state.ExecutableHash != pkg.selected.SHA256 || !sameEntitlement(state.Entitlement, pkg.manifest.Entitlement) {
+		state.ExecutableHash != pkg.selected.SHA256 || !sameEntitlement(state.Entitlement, pkg.manifest.Entitlement.declaration()) {
 		return pkg, state, errors.New("validated runtime state does not match package")
 	}
 	return pkg, state, nil

@@ -129,3 +129,21 @@ the release notes for the image transport, `unpack-archive`, the image build
 script and the chart's `global` and `nameOverride` values. Every CI step ran
 locally at the candidate commit before the branch was pushed. Publication
 remains separate from this preparation.
+
+## Licence trust in the plugin manifest (local preparation)
+
+Shared the plugin manifest rewrite of the launcher tests in one helper, in its
+own commit. The manifest's entitlement accepts `trust`, a JSON object of at
+most 64 KiB in a package that requires a licence; the launcher refuses
+anything else there and never interprets the document. Receipt format and
+reported digest are unchanged. Tests cover acceptance, the three refusals,
+the size boundary and the reported digest of the exact bytes with trust; each
+failed on a matching production mutation before it was kept. See Decisions
+and Learnings.
+
+Docs: the README gains "What a plugin brings", the package and chart contents
+a plugin needs (facts from the runtime chart, its tests and the CLI's chart
+contract), describes `entitlement.trust` in the package format and rewrites
+the trust paragraph: the launcher now carries a public trust document it does
+not use. Image delivery names the runtime a trust-bearing package needs.
+Release notes for 0.3.0 are written; versions stay for the release tooling.

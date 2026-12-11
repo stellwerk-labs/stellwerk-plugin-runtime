@@ -1,9 +1,8 @@
 # Plugin image delivery
 
-Use runtime and chart 0.2.0 or later. An older chart refuses the transport,
-and an older runtime has no `unpack-archive`. A package whose plugin manifest
-carries licence trust needs a runtime image of 0.2.0-rc.2 or later, because the
-image's own launcher validates the package when the image is built.
+Use runtime and chart 0.2.1 or later. Rebuild existing plugin images with the
+patched launcher. The image's own launcher validates the package and its
+licence trust when the image is built.
 
 With `package.transport: image` the plugin package is part of the image that
 `images.runtime` names. The Pod downloads nothing and runs no verification init

@@ -115,7 +115,8 @@ The runtime refuses `trust` in a package whose mode is not `required`, a
 absent) and one larger than 64 KiB as written in the manifest. It checks
 nothing else in it: the control plane parses the document (see
 [Trust](#trust)). A plugin manifest with `trust`
-requires runtime 0.2.0-rc.2 or later; older runtimes refuse the unknown field.
+requires runtime 0.2.0-rc.2 or later. Use the patched runtime 0.2.1 or later
+for current installations.
 
 Every layer must carry its title, a unique clean path from the table above,
 within fixed size limits (plugin manifest 256 KiB, executables 256 MiB, UI

@@ -6,12 +6,14 @@ root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 workspace="$(realpath -m "${1:?new build workspace required}")"
 root_patch="$root/scripts/recover-runtime-v0.2.1-cosign.patch"
 printf 'c980eaa61aefd82f5ec3677ecc3ef19020bbcd7f55397b2dddf4252b3473444c  %s\n' "$root_patch" | sha256sum --check --strict --quiet
+retry_patch="$root/scripts/rekor-production-v1-retry.patch"
+printf '16d0a219661092b31cff44cb7e9abb439e750bb17f9dc95831974105f4bed202  %s\n' "$retry_patch" | sha256sum --check --strict --quiet
 export GOTOOLCHAIN=local GOWORK=off GOENV=off CGO_ENABLED=0 GOOS=linux GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
 unset GOFLAGS GOEXPERIMENT GOPRIVATE GONOSUMDB GONOPROXY
 test "$(go env GOVERSION)" = go1.27.5
 case "$(uname -s)/$(uname -m)" in
-  Linux/x86_64) export GOARCH=amd64 GOAMD64=v1; expected=a6867bd90e775390cd5a102472b72b9b37f035f6454ed6ff00518651ee5583e4 ;;
-  Linux/aarch64) export GOARCH=arm64 GOARM64=v8.0; expected=d20ccedce858453f9ed8093c8e9fa8537f213306e4f68d96911682736d4180b2 ;;
+  Linux/x86_64) export GOARCH=amd64 GOAMD64=v1; expected=91bc93582bdcb9f1942ee56f2bc779f85f2490edd6ad00c1e4aec333b3a83664 ;;
+  Linux/aarch64) export GOARCH=arm64 GOARM64=v8.0; expected=c4a8cc171145712f7efea5e49c989950c075c65d588970dd6adeb47d395f1026 ;;
   *) exit 1 ;;
 esac
 mkdir "$workspace"
@@ -33,6 +35,8 @@ git -C "$workspace/src" apply "$root_patch"
   git diff --binary --abbrev=7 > "$workspace/derived-cosign.patch"
   printf '3480a09e4da59ac893d46673045fa9d8ff055c70740bd8def3708f7b16024af8  %s\n' "$workspace/derived-cosign.patch" |
     sha256sum --check --strict --quiet
+  git apply --check "$retry_patch"
+  git apply "$retry_patch"
   go build -mod=readonly -trimpath -ldflags=-w -o "$workspace/cosign" ./cmd/cosign
 )
 printf '%s  %s\n' "$expected" "$workspace/cosign" | sha256sum --check --strict --quiet

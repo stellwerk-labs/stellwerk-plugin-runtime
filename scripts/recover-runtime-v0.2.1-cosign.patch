@@ -1,0 +1,20 @@
+diff --git a/cmd/cosign/cli/options/registry.go b/cmd/cosign/cli/options/registry.go
+index 495ae60..acc9d80 100644
+--- a/cmd/cosign/cli/options/registry.go
++++ b/cmd/cosign/cli/options/registry.go
+@@ -25,7 +25,6 @@ import (
+ 	"os"
+ 
+ 	ecr "github.com/awslabs/amazon-ecr-credential-helper/ecr-login"
+-	"github.com/chrismellard/docker-credential-acr-env/pkg/credhelper"
+ 	"github.com/google/go-containerregistry/pkg/authn"
+ 	"github.com/google/go-containerregistry/pkg/authn/github"
+ 	"github.com/google/go-containerregistry/pkg/name"
+@@ -143,7 +142,6 @@ func (o *RegistryOptions) GetRegistryClientOpts(ctx context.Context) []remote.Op
+ 			authn.DefaultKeychain,
+ 			google.Keychain,
+ 			authn.NewKeychainFromHelper(ecr.NewECRHelper(ecr.WithLogger(io.Discard))),
+-			authn.NewKeychainFromHelper(credhelper.NewACRCredentialsHelper()),
+ 			authn.NewKeychainFromHelper(alibabaacr.NewACRHelper().WithLoggerOut(io.Discard)),
+ 			github.Keychain,
+ 		)

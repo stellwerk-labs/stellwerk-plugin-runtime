@@ -5,7 +5,7 @@ umask 077
 root="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 workspace="$(realpath -m "${1:?new build workspace required}")"
 root_patch="$root/scripts/recover-runtime-v0.2.1-cosign.patch"
-printf '3480a09e4da59ac893d46673045fa9d8ff055c70740bd8def3708f7b16024af8  %s\n' "$root_patch" | sha256sum --check --strict --quiet
+printf 'c980eaa61aefd82f5ec3677ecc3ef19020bbcd7f55397b2dddf4252b3473444c  %s\n' "$root_patch" | sha256sum --check --strict --quiet
 export GOTOOLCHAIN=local GOWORK=off GOENV=off CGO_ENABLED=0 GOOS=linux GOPROXY=https://proxy.golang.org GOSUMDB=sum.golang.org
 unset GOFLAGS GOEXPERIMENT GOPRIVATE GONOSUMDB GONOPROXY
 test "$(go env GOVERSION)" = go1.27.5
@@ -23,6 +23,17 @@ test "$(git -C "$workspace/src" rev-parse HEAD)" = 252f10a80ba871152a12e5ee324ad
 test "$(git -C "$workspace/src" rev-parse 'HEAD^{tree}')" = 077de8e2ed718c86ce9b4b7a679e81e1857f3116
 git -C "$workspace/src" apply --check "$root_patch"
 git -C "$workspace/src" apply "$root_patch"
-(cd "$workspace/src" && go build -mod=readonly -trimpath -ldflags=-w -o "$workspace/cosign" ./cmd/cosign)
+(
+  cd "$workspace/src"
+  go get github.com/klauspost/compress@v1.20.2 golang.org/x/net@v0.64.0
+  go mod tidy
+  printf '%s  %s\n' \
+    feeb899826aab5d33e6cd9b330d8a1c19fb7c51849f771c69f3ddc06a8ae0598 go.mod \
+    1216a104cb8ae29d3a3eb05ee47919a3389f1fe8d8d3ebd637f725605a10c762 go.sum | sha256sum --check --strict --quiet
+  git diff --binary --abbrev=7 > "$workspace/derived-cosign.patch"
+  printf '3480a09e4da59ac893d46673045fa9d8ff055c70740bd8def3708f7b16024af8  %s\n' "$workspace/derived-cosign.patch" |
+    sha256sum --check --strict --quiet
+  go build -mod=readonly -trimpath -ldflags=-w -o "$workspace/cosign" ./cmd/cosign
+)
 printf '%s  %s\n' "$expected" "$workspace/cosign" | sha256sum --check --strict --quiet
 chmod 0555 "$workspace/cosign"

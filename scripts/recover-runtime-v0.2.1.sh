@@ -13,6 +13,7 @@ image=ghcr.io/$repo
 chart=ghcr.io/stellwerk-labs/charts/native-plugin-runtime
 version=0.2.1
 source_sha=a402414656f6952e16baf8e54ba99516b0014921
+recovery_parent=b6171979c8433c7f931e93c968a852f4e7550868
 tag_obj=67b8b44c9f805bd0f7f8a701c34a5cc173ab6870
 digest=sha256:776bdcc8d6c2fcc86dc0aa4d6bd46fa0e720d35b0f913b445997f1815e389f3b
 amd=sha256:34a8ce5c4a75f282487c53c05de2a4a3500d44cc506f42ed92e5de89fb0ff8fe
@@ -35,8 +36,11 @@ checksum() {
 require_caller() {
   [[ "${GITHUB_ACTIONS:-}" == true && "${GITHUB_REPOSITORY:-}" == "$repo" && "${GITHUB_ACTOR_ID:-}" == 17740199 ]]
   [[ "${GITHUB_EVENT_NAME:-}" == workflow_dispatch && "${GITHUB_RUN_ATTEMPT:-}" == 1 && "${GITHUB_WORKFLOW_REF:-}" == "$workflow" ]]
-  [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$(git -C "$root" rev-parse HEAD^)" == "$source_sha" &&
+  [[ "$GITHUB_SHA" == "$GITHUB_WORKFLOW_SHA" && "$(git -C "$root" rev-parse HEAD^)" == "$recovery_parent" &&
         "$(git -C "$root" rev-parse HEAD)" == "$GITHUB_SHA" ]]
+  # The previous recovery Main is present even in a depth-2 checkout.
+  test "$(git -C "$root" cat-file commit "$recovery_parent" |
+    awk '/^$/{header=0} /^parent / && header {print $2} BEGIN {header=1}')" = "$source_sha"
   gh api "repos/$repo/actions/runs/$GITHUB_RUN_ID" | jq -e --arg sha "$GITHUB_SHA" '
     .event == "workflow_dispatch" and .head_branch == "main" and .head_sha == $sha and .run_attempt == 1
     and .actor.id == 17740199 and .path == ".github/workflows/recover-runtime-v0.2.1.yaml"
@@ -128,7 +132,7 @@ esac
 
 binary="${COSIGN_RECOVERY_BINARY:?verified replacement signer required}"
 [[ "$binary" == /* && -f "$binary" && ! -L "$binary" ]]
-checksum a6867bd90e775390cd5a102472b72b9b37f035f6454ed6ff00518651ee5583e4 "$binary"
+checksum 91bc93582bdcb9f1942ee56f2bc779f85f2490edd6ad00c1e4aec333b3a83664 "$binary"
 export DOCKER_CONFIG="$work/docker"
 mkdir "$DOCKER_CONFIG"
 printf '%s' "$GH_TOKEN" | docker login ghcr.io --username "$GITHUB_ACTOR" --password-stdin >/dev/null

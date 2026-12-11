@@ -1,0 +1,63 @@
+name: Complete original Runtime v0.2.1 authentication
+
+on:
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  authenticate-original:
+    if: github.repository == 'stellwerk-labs/stellwerk-plugin-runtime' && github.actor_id == '17740199' && github.ref == 'refs/heads/main' && github.run_attempt == 1
+    environment: runtime-release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: runtime-publication
+      cancel-in-progress: false
+    permissions:
+      contents: write
+      packages: write
+      actions: read
+      id-token: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Checkout the approved recovery caller
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Install existing checksum-pinned publication tools
+        run: |
+          ./scripts/install-release-tools.sh "$RUNNER_TEMP/release-tools"
+          curl -fsSL --max-time 120 https://github.com/oras-project/oras/releases/download/v1.3.4/oras_1.3.4_linux_amd64.tar.gz -o "$RUNNER_TEMP/oras.tar.gz"
+          echo "f27adb935022d94df8dc77719c322dda592c78a0d57a6f7dcdd8d900b248c454  $RUNNER_TEMP/oras.tar.gz" | sha256sum --check --strict
+          tar -xzf "$RUNNER_TEMP/oras.tar.gz" -C "$RUNNER_TEMP/release-tools" oras
+          echo "$RUNNER_TEMP/release-tools" >> "$GITHUB_PATH"
+
+      - name: Set up the fixed Cosign compiler
+        uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16 # v6
+        with:
+          go-version: "1.27.5"
+          cache: false
+
+      - name: Reproduce the scanned Cosign executable
+        run: |
+          bash scripts/install-runtime-recovery-cosign.sh "$RUNNER_TEMP/runtime-recovery-cosign"
+          echo "COSIGN_RECOVERY_BINARY=$RUNNER_TEMP/runtime-recovery-cosign/cosign" >> "$GITHUB_ENV"
+
+      - name: Bind and verify original Runtime bytes before authentication
+        run: bash scripts/recover-runtime-v0.2.1.sh prepare "$RUNNER_TEMP/runtime-original"
+
+      - name: Authenticate original Runtime and stage existing draft
+        env:
+          RELEASE_FORBIDDEN_LITERAL: ${{ secrets.RUNTIME_FORBIDDEN_LITERAL }}
+        run: bash scripts/recover-runtime-v0.2.1.sh complete "$RUNNER_TEMP/runtime-original"
+
+      - name: Retain the distinct Runtime recovery witness
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: runtime-v0.2.1-original-recovery-${{ github.run_id }}-1
+          path: ${{ runner.temp }}/runtime-original/RECOVERY.json
+          if-no-files-found: error
